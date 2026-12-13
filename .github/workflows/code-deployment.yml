@@ -130,6 +130,7 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+          retention-days: 1
 
       - name: 部署至 GitHub Pages
         id: deployment
