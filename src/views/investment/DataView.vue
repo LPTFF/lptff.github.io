@@ -3,6 +3,17 @@
     <!-- 第一性结论 -->
     <el-card shadow="never" class="section verdict-card" :class="`verdict-${verdictLevel}`">
       <div class="verdict-kicker">数据状态</div>
+      <div class="data-freshness">
+        <span>数据更新时间：{{ investmentDataUpdatedAt }}</span>
+        <el-alert
+          v-if="investmentDataStale"
+          title="数据已过期或缺少更新时间"
+          description="数据时间超过 7 天或无法确定，请重新采集或导入。"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+      </div>
       <h2>{{ verdictTitle }}</h2>
       <p>{{ verdictDesc }}</p>
       <div class="verdict-actions">
@@ -151,6 +162,13 @@ const { collect, sync } = useCollectionControl();
 const { pluginHint, downloadPlugin } = usePluginGuide();
 
 const gaps = computed(() => buildCoverageGaps([...state.coverage]));
+const investmentDataRawTime = computed(() => state.account?.capturedAt || state.latestSourceCapture?.capturedAt || "");
+const investmentDataDate = computed(() => parseDateTime(investmentDataRawTime.value));
+const investmentDataUpdatedAt = computed(() => formatDateTime(investmentDataDate.value));
+const investmentDataStale = computed(() => {
+  if (!investmentDataDate.value) return true;
+  return Date.now() - investmentDataDate.value.getTime() > 7 * 24 * 60 * 60 * 1000;
+});
 
 const hasNoData = computed(() => !state.account || !state.coverage.length);
 const verdictLevel = computed<"ok" | "warn" | "blocked">(() => {
@@ -232,6 +250,16 @@ function formatCapturedAt(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
 }
+function parseDateTime(value: string): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+function formatDateTime(date: Date | undefined): string {
+  if (!date) return "暂无";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 </script>
 
 <style scoped>
@@ -255,6 +283,14 @@ function formatCapturedAt(value: string): string {
 .verdict-kicker {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+.data-freshness {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 10px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 .verdict-card h2 {
   margin: 4px 0 6px;

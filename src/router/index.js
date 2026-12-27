@@ -9,11 +9,31 @@ const router = createRouter({
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition;
     if (to.hash) {
-      let id = to.hash.slice(1);
-      try { id = decodeURIComponent(id); } catch { /* 使用原始锚点。 */ }
-      const element = document.getElementById(id);
-      // 异步文章尚未挂载时，由文章组件在生成目录后定位。
-      return element ? { el: element, behavior: "smooth" } : false;
+      const findPosition = () => {
+        try {
+          const element = document.getElementById(decodeURIComponent(to.hash.slice(1)));
+          return element ? { el: element, behavior: "smooth" } : null;
+        } catch {
+          return null;
+        }
+      };
+      const position = findPosition();
+      if (position) return position;
+
+      return new Promise((resolve) => {
+        const deadline = Date.now() + 1000;
+        const timer = setInterval(() => {
+          if (router.currentRoute.value !== to) {
+            clearInterval(timer);
+            resolve(false);
+            return;
+          }
+          const target = findPosition();
+          if (!target && Date.now() < deadline) return;
+          clearInterval(timer);
+          resolve(target ?? false);
+        }, 50);
+      });
     }
     if (isInvestmentTab(to) && isInvestmentTab(from)) {
       if (to.name === from.name) return false;

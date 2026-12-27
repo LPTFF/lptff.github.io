@@ -5,6 +5,7 @@
       <div class="ecosystem-radar">
         <div>
           <div class="radar-title">论坛社区生态雷达</div>
+          <div class="data-update-status">{{ dataUpdateLabel }}</div>
         </div>
         <div class="radar-stats">
           <span>{{ newsGuide.length }} 条公开主题</span>
@@ -13,6 +14,14 @@
           <span title="统计全部资讯的细分标签，本机和定时采集共同计入">{{ tagCounts.size }} 个细分标签</span>
         </div>
       </div>
+      <el-alert
+        v-if="dataUpdateWarning"
+        class="data-update-alert"
+        title="资讯数据可能已过期，请以来源页面为准"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
       <details class="radar-filter-details">
         <summary>
           <span>筛选条件</span>
@@ -291,6 +300,7 @@ import {
   ElIcon,
   ElDivider,
   ElTag,
+  ElAlert,
 } from "element-plus";
 export default {
   props: {
@@ -308,6 +318,7 @@ export default {
     ElIcon,
     ElDivider,
     ElTag,
+    ElAlert,
     Calendar,
     Timer,
   },
@@ -606,6 +617,27 @@ export default {
     const collectionModeInfo = computed(() => formatCollectionMode(sourceHealth.value?.collectionMode || "server-https"));
     const analysisModeInfo = computed(() => formatAnalysisMode(sourceHealth.value?.analysisMode, sourceHealth.value?.model));
     const freshnessInfo = computed(() => formatFreshness(sourceHealth.value?.collectedAt || sourceHealth.value?.analyzedAt));
+    const dataUpdateAt = computed(() => {
+      const timestamps = [sourceHealth.value?.collectedAt, sourceHealth.value?.analyzedAt]
+        .map((value) => (value ? new Date(value).getTime() : NaN))
+        .filter(Number.isFinite);
+      return timestamps.length ? Math.max(...timestamps) : null;
+    });
+    const dataUpdateLabel = computed(() => {
+      if (!dataUpdateAt.value) return "数据更新：暂无";
+      const date = new Date(dataUpdateAt.value);
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `数据更新：${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    });
+    const dataUpdateWarning = computed(() => {
+      const state = String(sourceHealth.value?.state || "").toLowerCase();
+      return (
+        !dataUpdateAt.value ||
+        Date.now() - dataUpdateAt.value > 24 * 60 * 60 * 1000 ||
+        state === "stale" ||
+        state === "degraded"
+      );
+    });
 
     return {
       contentTags,
@@ -649,6 +681,8 @@ export default {
       collectionModeInfo,
       analysisModeInfo,
       freshnessInfo,
+      dataUpdateLabel,
+      dataUpdateWarning,
     };
   },
 };
@@ -677,6 +711,14 @@ export default {
   color: #30486f;
   font-size: 19px;
   font-weight: 700;
+}
+.data-update-status {
+  margin-top: 5px;
+  color: #65738a;
+  font-size: 12px;
+}
+.data-update-alert {
+  margin-top: 12px;
 }
 .collector-details {
   margin-top: 12px;

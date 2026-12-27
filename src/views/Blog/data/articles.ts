@@ -18,6 +18,7 @@ const markdownModules = import.meta.glob("../articles/**/*.md", {
 }) as Record<string, string>;
 
 const componentModules = import.meta.glob("../articles/**/*.md") as Record<string, () => Promise<unknown>>;
+const defaultCover = "/img/logo.jpg";
 
 function parseFrontmatter(source: string): { metadata: Frontmatter; content: string } {
   const match = source.match(/^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/);
@@ -35,7 +36,7 @@ function parseFrontmatter(source: string): { metadata: Frontmatter; content: str
     if (raw.startsWith("[")) values[key] = raw.slice(1, -1).split(",").map((value) => value.trim().replace(/^['"]|['"]$/g, ""));
     else values[key] = raw.trim().replace(/^['"]|['"]$/g, "");
   }
-  const required = ["title", "date", "slug", "category", "summary", "cover"];
+  const required = ["title", "date", "slug", "category", "summary"];
   for (const key of required) if (typeof values[key] !== "string" || !values[key]) throw new Error(`博客文章元数据缺少 ${key}`);
   return {
     metadata: {
@@ -45,7 +46,7 @@ function parseFrontmatter(source: string): { metadata: Frontmatter; content: str
       category: values.category as string,
       tags: (values.tags as string[] | undefined) || [],
       summary: values.summary as string,
-      cover: values.cover as string,
+      cover: typeof values.cover === "string" && values.cover ? values.cover : defaultCover,
       legacyPaths: (values.legacyPaths as string[] | undefined) || [],
     },
     content: match[2],

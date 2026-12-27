@@ -24,7 +24,14 @@ import { Search } from "@element-plus/icons-vue";
 import { articles } from "./data/articles";
 import { searchArticles } from "./data/search";
 const route = useRoute(); const router = useRouter(); const query = ref(String(route.query.q || ""));
-const results = computed(() => searchArticles(articles, query.value));
+const results = computed(() => {
+  const seenSlugs = new Set<string>();
+  return searchArticles(articles, query.value).filter((result) => {
+    if (seenSlugs.has(result.article.slug)) return false;
+    seenSlugs.add(result.article.slug);
+    return true;
+  });
+});
 const updateQuery = () => router.replace({ path: "/blog/search", query: query.value.trim() ? { q: query.value.trim() } : undefined });
 watch(() => route.query.q, (value) => { query.value = String(value || "") });
 </script>

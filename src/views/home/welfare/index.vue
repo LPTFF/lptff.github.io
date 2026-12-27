@@ -4,6 +4,7 @@
       <div class="ecosystem-radar">
         <div>
           <div class="radar-title" id="welfare-radar-title">薅羊毛福利雷达</div>
+          <div class="data-update-status">{{ dataUpdateLabel }}</div>
         </div>
         <div class="radar-stats" aria-label="福利数据统计">
           <span><strong>{{ welfareSourceCount }}</strong> 条线报资讯</span>
@@ -12,6 +13,14 @@
           <span title="统计服务端已完成标注的细分标签；Gemini 不可用时使用规则引擎降级"><strong>{{ tagCounts.size }}</strong> 个细分标签</span>
         </div>
       </div>
+      <el-alert
+        v-if="dataUpdateWarning"
+        class="data-update-alert"
+        title="福利数据可能已过期，请以来源页面为准"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
 
       <div class="radar-filters">
         <!-- 核心分类 (生态雷达) -->
@@ -288,6 +297,7 @@ import {
   ElDivider,
   ElAvatar,
   ElTag,
+  ElAlert,
 } from "element-plus";
 
 // 定向发现来源配置
@@ -388,6 +398,33 @@ export default {
     const freshnessInfo = computed(() =>
       formatFreshness(collectionHealth.value?.collectedAt || analysisHealth.value?.analyzedAt)
     );
+    const dataUpdateAt = computed(() => {
+      const timestamps = [
+        collectionHealth.value?.collectedAt,
+        collectionHealth.value?.analyzedAt,
+        analysisHealth.value?.collectedAt,
+        analysisHealth.value?.analyzedAt,
+      ]
+        .map((value) => (value ? new Date(value).getTime() : NaN))
+        .filter(Number.isFinite);
+      return timestamps.length ? Math.max(...timestamps) : null;
+    });
+    const dataUpdateLabel = computed(() => {
+      if (!dataUpdateAt.value) return "数据更新：暂无";
+      const date = new Date(dataUpdateAt.value);
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `数据更新：${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    });
+    const dataUpdateWarning = computed(() => {
+      const states = [collectionHealth.value?.state, analysisHealth.value?.state]
+        .map((state) => String(state || "").toLowerCase());
+      return (
+        !dataUpdateAt.value ||
+        Date.now() - dataUpdateAt.value > 24 * 60 * 60 * 1000 ||
+        states.includes("stale") ||
+        states.includes("degraded")
+      );
+    });
 
     function formatAnalysisBadge(eco: any) {
       if (!eco) return "待服务器标注";
@@ -781,6 +818,8 @@ export default {
       collectionModeInfo,
       analysisModeInfo,
       freshnessInfo,
+      dataUpdateLabel,
+      dataUpdateWarning,
       formatAnalysisBadge,
     };
   },
@@ -793,6 +832,7 @@ export default {
     ElDivider,
     ElAvatar,
     ElTag,
+    ElAlert,
     Calendar,
     Timer,
   },
@@ -822,6 +862,14 @@ export default {
   color: #30486f;
   font-size: 19px;
   font-weight: 700;
+}
+.data-update-status {
+  margin-top: 5px;
+  color: #65738a;
+  font-size: 12px;
+}
+.data-update-alert {
+  margin-top: 12px;
 }
 .radar-description {
   max-width: 700px;

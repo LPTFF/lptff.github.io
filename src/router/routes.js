@@ -202,5 +202,10 @@ export const routes = [
   ...productRoutes,
   ...toolsRoutes,
   { path: "/", name: "home", component: () => import("../views/home/index.vue") },
-  { path: "/:pathMatch(.*)*", redirect: "/" },
+  {
+    path: "/:pathMatch(.*)*",
+    name: "not-found",
+    component: () => import("../views/NotFoundView.vue"),
+    meta: { title: "404 - 页面未找到" },
+  },
 ];

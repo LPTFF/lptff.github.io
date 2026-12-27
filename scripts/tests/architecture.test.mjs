@@ -193,7 +193,10 @@ test('legacy public URLs keep their redirects and query parameters', () => {
   assert.deepEqual(redirectTarget('/entertainment'), { path: '/', query: { tab: 'entertainment' } });
   assert.deepEqual(redirectTarget('/community'), { path: '/', query: { tab: 'pojie' } });
   assert.deepEqual(redirectTarget('/observation'), { path: '/', query: { observation: '1' } });
-  assert.equal(redirectTarget('/missing-page'), '/');
+  const resolved = router.resolve('/unknown-route-for-architecture-test');
+  assert.equal(resolved.name, 'not-found');
+  assert.equal(typeof resolved.matched.at(-1).components.default, 'function');
+  assert.equal(typeof resolved.meta.title, 'string');
 });
 
 test('product and tool routes preserve names, titles and lazy loaders', () => {

@@ -745,6 +745,17 @@
         </div>
 
         <!-- 步骤 4：公开招聘需求快照（热门技术研发岗位） -->
+        <div class="public-snapshot-status">
+          <span>数据更新时间：{{ publicSnapshotUpdatedAt }}</span>
+          <el-alert
+            v-if="publicSnapshotStale"
+            title="公开岗位快照已过期或缺少更新时间"
+            description="公开岗位快照超过 24 小时未更新，请以后续数据为准。"
+            type="warning"
+            :closable="false"
+            show-icon
+          />
+        </div>
         <CareerMarketSnapshot :public-jobs="publicJobs" @open-platform="handleJumpToBoss" />
       </div>
     </section>
@@ -752,13 +763,42 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { MarketJobItem } from "../../career/types";
 import { useCareerWorkflow } from "../../career/composables/use-career-workflow";
 import CareerMarketSnapshot from "./components/CareerMarketSnapshot.vue";
 import publicJobsRaw from "@published/zhipin.json";
 
 const publicJobs = ref<MarketJobItem[]>(publicJobsRaw as MarketJobItem[]);
+const publicSnapshotRawTime = computed(() => {
+  const capturedAt = publicJobs.value.find((job) => job.capturedAt)?.capturedAt;
+  if (capturedAt) return capturedAt;
+  const timestamp = publicJobs.value.find((job) => Number.isFinite(job.timestamp))?.timestamp;
+  if (timestamp !== undefined) return timestamp;
+  return publicJobs.value.find((job) => parseDateTime(job.time))?.time ?? "";
+});
+const publicSnapshotDate = computed(() => parseDateTime(publicSnapshotRawTime.value));
+const publicSnapshotUpdatedAt = computed(() => formatDateTime(publicSnapshotDate.value));
+const publicSnapshotStale = computed(() => {
+  if (!publicSnapshotDate.value) return true;
+  return Date.now() - publicSnapshotDate.value.getTime() > 24 * 60 * 60 * 1000;
+});
+
+function parseDateTime(value: string | number): Date | undefined {
+  if (!value) return undefined;
+  const timestamp = typeof value === "number"
+    ? value < 1_000_000_000_000 ? value * 1000 : value
+    : /^\d+$/.test(value) ? Number(value) : undefined;
+  const date = new Date(timestamp ?? value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+function formatDateTime(date: Date | undefined): string {
+  if (!date) return "暂无";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const {
   showGeminiConfig,
   geminiForm,
@@ -814,3 +854,13 @@ const {
 
 <style scoped src="./styles/shared.css" />
 <style scoped src="./styles/career-page.css" />
+<style scoped>
+.public-snapshot-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+</style>
