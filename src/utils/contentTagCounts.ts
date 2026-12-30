@@ -1,8 +1,27 @@
-const aliases: Record<string, string> = { vps: "VPS", github: "GitHub", bilibili: "Bilibili", gemini: "Gemini", "amd epyc": "AMD EPYC", cn2gia: "CN2 GIA", "cn2 gia": "CN2 GIA" };
+const aliases: Record<string, string> = {
+  vps: "VPS",
+  github: "GitHub",
+  bilibili: "Bilibili",
+  gemini: "Gemini",
+  "amd epyc": "AMD EPYC",
+  cn2gia: "CN2 GIA",
+  "cn2 gia": "CN2 GIA",
+  ai工具: "AI工具",
+  免费: "免费资源",
+  免费资源: "免费资源",
+};
+const compactTag = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, "");
+
+export function normalizeContentTag(tag: string): string {
+  const text = tag.normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!text) return "";
+  const compact = compactTag(text);
+  const withoutCjkSpacing = text.replace(/([\u4e00-\u9fff])\s+/g, "$1").replace(/\s+([\u4e00-\u9fff])/g, "$1");
+  return aliases[compact] || aliases[text.toLocaleLowerCase()] || withoutCjkSpacing.replace(/[A-Z]/g, (character) => character.toLocaleLowerCase());
+}
+
 export function normalizedTag(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const text = value.trim().replace(/\s+/g, " ");
-  return aliases[text.toLowerCase()] || text;
+  return typeof value === "string" ? normalizeContentTag(value) : "";
 }
 export function contentTags(item: any): string[] {
   const category = normalizedTag(item.ecosystem?.category);

@@ -3,13 +3,23 @@
     <section class="entertainment-panel" aria-labelledby="entertainment-title">
       <header class="entertainment-overview">
         <div class="overview-copy">
-          <h1 id="entertainment-title">娱乐专区</h1>
+          <h1 id="entertainment-title" class="page-title">{{ pageTitle }}</h1>
         </div>
         <div class="overview-stats" aria-label="内容来源概览">
           <span><strong>{{ contentCount }}</strong> 条内容</span>
           <span><strong>{{ platformCount }}</strong> 个来源</span>
         </div>
       </header>
+
+      <!-- DataFreshnessBanner.vue is supplied by wave 1A and uses the standard freshness props. -->
+      <DataFreshnessBanner
+        :updated-at="freshnessBannerProps.updatedAt"
+        :status="freshnessBannerProps.status"
+        :is-fallback="freshnessBannerProps.isFallback"
+        :note="freshnessBannerProps.note"
+        :source-label="freshnessBannerProps.sourceLabel"
+        :freshness="freshnessBannerProps.freshness"
+      />
 
       <section class="entertainment-filters" aria-label="筛选娱乐内容">
         <div class="filter-row">
@@ -32,6 +42,7 @@
             {{ filteredItems.length }} 条当前结果
           </span>
         </div>
+        <p class="my-media-note">“我的影音”是个人精选影音列表，区别于导航专区的影音站书签。</p>
       </section>
 
       <details class="source-details">
@@ -61,10 +72,12 @@ import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { recordFeatureView, startTask } from "../../../utils/observation";
 import { isPC } from "../../../utils/utils";
 import { getSourceHealth, formatCollectionMode, formatFreshness } from "../../../utils/sourceHealth";
+import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
 import movieData from "@published/movie.json";
 import douyinSnapshot from "@published/tiktok.json";
 import { bilibiliItemsFor } from "../../../utils/bilibiliSources";
 import { authorizedCollectionMeta, mergeAuthorizedItems, onAuthorizedContentUpdated } from "../../../utils/authorizedContent";
+import { isUsablePoster } from "../../../utils/douban-posters";
 import EntertainmentCard, { type EntertainmentItem, type EntertainmentPlatform } from "./component/EntertainmentCard.vue";
 import AuthorizedCollection from "./component/AuthorizedCollection.vue";
 
@@ -138,6 +151,51 @@ const movieItems: EntertainmentItem[] = (movieData as Array<Record<string, unkno
     };
   });
 
+function normalizeEntertainmentTitle(title: string) {
+  return title
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/第\s*\d+\s*季|第\s*[一二三四五六七八九十]+\s*季|season\s*\d+|s\d{1,2}/gi, "")
+    .replace(/^[\s\W_]+|[\s\W_]+$/gu, "")
+    .replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+function preferEntertainmentItem(current: EntertainmentItem, candidate: EntertainmentItem) {
+  const currentHasCover = isUsablePoster(current.coverUrl);
+  const candidateHasCover = isUsablePoster(candidate.coverUrl);
+  if (candidateHasCover !== currentHasCover) return candidateHasCover;
+  if (candidate.qualityScore !== current.qualityScore) return candidate.qualityScore > current.qualityScore;
+  return candidate.title.length > current.title.length;
+}
+
+function mergeEntertainmentItems(groups: EntertainmentItem[][]) {
+  const merged = new Map<string, EntertainmentItem>();
+  for (const item of groups.flat()) {
+    const titleKey = normalizeEntertainmentTitle(item.title);
+    if (!titleKey) {
+      merged.set(item.key, { ...item, sources: [item.platform] });
+      continue;
+    }
+    const current = merged.get(titleKey);
+    if (!current) {
+      merged.set(titleKey, { ...item, sources: [item.platform] });
+      continue;
+    }
+    const primary = preferEntertainmentItem(current, item) ? item : current;
+    const secondary = primary === item ? current : item;
+    merged.set(titleKey, {
+      ...primary,
+      coverUrl: primary.coverUrl || secondary.coverUrl,
+      url: primary.url || secondary.url,
+      primaryMetric: primary.primaryMetric || secondary.primaryMetric,
+      secondaryMetric: primary.secondaryMetric || secondary.secondaryMetric,
+      publishedAt: Math.max(primary.publishedAt, secondary.publishedAt),
+      sources: [...new Set([...(current.sources || [current.platform]), item.platform])],
+    });
+  }
+  return [...merged.values()].sort((left, right) => right.publishedAt - left.publishedAt);
+}
+
 const douyinItems = computed<EntertainmentItem[]>(() => (douyinData.value as Array<Record<string, unknown>>)
   .map((video, index) => {
     const likeCount = toNumber("likeCount" in video ? video.likeCount : 0);
@@ -187,9 +245,8 @@ const itemsByPlatform = computed<Record<EntertainmentPlatform, EntertainmentItem
   bilibili: bilibiliItems.value,
 }));
 
-const featuredItems = computed(() => [...douyinItems.value, ...bilibiliItems.value, ...movieItems]
-  .sort((left, right) => right.publishedAt - left.publishedAt));
-const contentCount = computed(() => movieItems.length + douyinItems.value.length + bilibiliItems.value.length);
+const featuredItems = computed(() => mergeEntertainmentItems([movieItems, douyinItems.value, bilibiliItems.value]));
+const contentCount = computed(() => featuredItems.value.length);
 const platformCount = computed(() => Object.values(itemsByPlatform.value).filter((items) => items.length).length);
 
 const activePlatformHealth = computed(() => {
@@ -225,6 +282,76 @@ const activePlatformHealth = computed(() => {
     freshness: formatFreshness(h?.collectedAt),
   };
 });
+
+const freshnessBannerProps = computed(() => {
+  const sourceGroups = [
+    { key: "douban", items: movieItems, local: null },
+    { key: "bilibili", items: bilibiliItems.value, local: null },
+    { key: "tiktok", items: douyinItems.value, local: authorizedCollectionMeta("douyin") },
+  ];
+  const selectedSources = activePlatform.value === "all"
+    ? sourceGroups.filter((source) => source.items.length > 0)
+    : sourceGroups.filter((source) => (
+      (activePlatform.value === "movie" && source.key === "douban") ||
+      (activePlatform.value === "bilibili" && source.key === "bilibili") ||
+      (activePlatform.value === "douyin" && source.key === "tiktok")
+    ));
+  const statusSeverity: Record<string, number> = {
+    unknown: 0,
+    fresh: 1,
+    unchanged: 1,
+    stale: 2,
+    preserved: 2,
+    degraded: 3,
+    partial: 3,
+    error: 4,
+    failed: 4,
+  };
+  const normalizeStatus = (value: unknown) => {
+    const status = String(value || "unknown").toLowerCase();
+    if (status === "failed") return "error";
+    if (status === "preserved") return "stale";
+    if (status === "partial") return "degraded";
+    return status;
+  };
+  const healthStates = selectedSources.flatMap((source) => {
+    const health = getSourceHealth(source.key);
+    return [health?.state, source.local?.state].filter(Boolean).map(normalizeStatus);
+  });
+  const status = healthStates.reduce(
+    (current, candidate) => (statusSeverity[candidate] || 0) > (statusSeverity[current] || 0) ? candidate : current,
+    "unknown",
+  );
+  const timestamps = selectedSources.flatMap((source) => {
+    const health = getSourceHealth(source.key);
+    const values = [
+      health?.collectedAt ? Date.parse(health.collectedAt) : null,
+      source.local?.updatedAt ? Number(source.local.updatedAt) : null,
+    ];
+    if (source.key === "tiktok") values.push(Number((douyinSnapshot?.[0] as any)?.timestamp) || null);
+    return values.filter((value): value is number => value !== null && Number.isFinite(value) && value > 0);
+  });
+  const updatedAt = timestamps.length ? Math.min(...timestamps) : null;
+  const isFallback = selectedSources.some((source) => {
+    const health = getSourceHealth(source.key);
+    const healthWithFallback = health as (typeof health & { isFallback?: boolean }) | null;
+    return Boolean(healthWithFallback?.isFallback) ||
+      ["failed", "preserved", "partial", "fallback"].includes(String(health?.state || "").toLowerCase()) ||
+      ["failed", "preserved", "partial", "fallback"].includes(String(source.local?.state || "").toLowerCase());
+  });
+  return {
+    updatedAt,
+    status,
+    isFallback,
+    note: isFallback ? "当前显示上一次有效快照。" : "",
+    sourceLabel: activePlatform.value === "all" ? "豆瓣 · B站 · 抖音" : activePlatform.value === "movie" ? "豆瓣" : activePlatform.value === "bilibili" ? "B站" : "抖音 / 我的影音",
+    freshness: activePlatformHealth.value.freshness,
+  };
+});
+
+const pageTitle = computed(() => freshnessBannerProps.value.freshness.isExpired || freshnessBannerProps.value.isFallback
+  ? "影音聚合（历史快照）"
+  : "娱乐专区");
 
 const platformTabs = computed(() => [
   { key: "all" as const, label: "全部", count: contentCount.value },
@@ -300,6 +427,13 @@ function interleave(...groups: EntertainmentItem[][]) {
   color: #30486f;
   font-size: 20px;
   line-height: 1.3;
+}
+
+.my-media-note {
+  margin: 7px 0 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .section-intro {

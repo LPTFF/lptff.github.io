@@ -44,7 +44,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { ElEmpty } from "element-plus";
-import { contentTags, normalizedTag } from "../../../utils/contentTagCounts";
+import { contentTags, countContentTags, normalizedTag } from "../../../utils/contentTagCounts";
 
 type TagKind = "topic" | "tool" | "signal";
 interface CloudTag {
@@ -77,6 +77,7 @@ const itemTags = (item: any): Array<{ name: string; kind: TagKind }> => {
 
 const allTags = computed<CloudTag[]>(() => {
   const grouped = new Map<string, { name: string; kind: TagKind; items: Map<string, any> }>();
+  const signalCounts = countContentTags(props.items);
   props.items.forEach((item, index) => {
     for (const tag of itemTags(item)) {
       const existing = grouped.get(tag.name) || { ...tag, items: new Map<string, any>() };
@@ -86,7 +87,12 @@ const allTags = computed<CloudTag[]>(() => {
     }
   });
   return [...grouped.values()]
-    .map((tag) => ({ name: tag.name, kind: tag.kind, count: tag.items.size, items: [...tag.items.values()] }))
+    .map((tag) => ({
+      name: tag.name,
+      kind: tag.kind,
+      count: tag.kind === "signal" ? signalCounts.get(tag.name) || 0 : tag.items.size,
+      items: [...tag.items.values()],
+    }))
     .sort((a, b) => b.count - a.count || kindPriority[a.kind] - kindPriority[b.kind] || a.name.localeCompare(b.name, "zh-CN"));
 });
 
@@ -103,8 +109,8 @@ const clearSelection = () => emit("update:modelValue", null);
 
 <style scoped>
 .tag-cloud-card {
-  margin-bottom: 14px;
-  padding: 16px 18px;
+  margin-bottom: 10px;
+  padding: 14px 16px;
   border: 1px solid #dbeafe;
   border-radius: 12px;
   background: #fff;
@@ -114,7 +120,7 @@ const clearSelection = () => emit("update:modelValue", null);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
 }
 .tag-cloud-heading h2 {
   margin: 0;
@@ -136,9 +142,9 @@ const clearSelection = () => emit("update:modelValue", null);
 }
 .tag-cloud-count {
   flex: 0 0 auto;
-  color: #4a74ad;
+  color: #52647d;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .tag-cloud {
   display: flex;
@@ -146,8 +152,8 @@ const clearSelection = () => emit("update:modelValue", null);
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  gap: 8px 18px;
-  padding: 18px 8px 12px;
+  gap: 6px 14px;
+  padding: 14px 6px 9px;
 }
 .tag-cloud-word {
   display: inline-block;
@@ -173,17 +179,17 @@ const clearSelection = () => emit("update:modelValue", null);
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 10px 18px;
-  color: #64748b;
+  gap: 8px 14px;
+  color: #52647d;
   font-size: 12px;
 }
 .tag-cloud-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .tag-cloud-legend i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 @media screen and (max-width: 768px) {
-  .tag-cloud-card { padding: 14px 13px; }
+  .tag-cloud-card { padding: 12px 13px; }
   .tag-cloud-heading { flex-direction: column; gap: 7px; }
   .tag-cloud-count { white-space: normal; }
-  .tag-cloud { justify-content: flex-start; gap: 7px 12px; padding: 15px 2px 10px; }
+  .tag-cloud { justify-content: flex-start; gap: 6px 10px; padding: 12px 2px 8px; }
   .active-filter { align-items: flex-start; flex-direction: column; gap: 7px; }
 }
 </style>

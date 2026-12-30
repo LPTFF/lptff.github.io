@@ -1,27 +1,26 @@
 <template>
   <div>
     <ForumTagCloud v-model="selectedCloudTag" :items="radarFilteredNews" />
+    <DataFreshnessBanner
+      :updated-at="dataUpdateAt"
+      :status="sourceHealth?.state"
+      :note="sourceHealth?.reason || undefined"
+      source-label="论坛数据"
+      :show-when-fresh="false"
+    />
     <section class="ecosystem-panel">
       <div class="ecosystem-radar">
         <div>
-          <div class="radar-title">论坛社区生态雷达</div>
+          <div class="radar-title">{{ radarTitle }}</div>
           <div class="data-update-status">{{ dataUpdateLabel }}</div>
         </div>
         <div class="radar-stats">
           <span>{{ newsGuide.length }} 条公开主题</span>
           <span>{{ analyzedCount }} 条服务器已标注</span>
           <span>{{ categoryCount }} 个生态主题</span>
-          <span title="统计全部资讯的细分标签，本机和定时采集共同计入">{{ tagCounts.size }} 个细分标签</span>
+          <span title="统计当前筛选资讯的细分标签，本机和定时采集共同计入">{{ tagCounts.size }} 个细分标签</span>
         </div>
       </div>
-      <el-alert
-        v-if="dataUpdateWarning"
-        class="data-update-alert"
-        title="资讯数据可能已过期，请以来源页面为准"
-        type="warning"
-        :closable="false"
-        show-icon
-      />
       <details class="radar-filter-details">
         <summary>
           <span>筛选条件</span>
@@ -127,8 +126,8 @@
               </div>
               <div class="ecosystem-tags" v-if="item.ecosystem">
                 <el-tag size="small">{{ item.ecosystem.category }}</el-tag>
-                <el-tag size="small" type="success">
-                  社区价值 {{ item.ecosystem.ecosystemValue }}
+                <el-tag size="small" type="success" title="参考档位，源自规则估算">
+                  社区价值 {{ valueTier(item.ecosystem.ecosystemValue) }}
                 </el-tag>
                 <el-tag size="small" type="info">
                   深度 {{ item.ecosystem.technicalDepth }}
@@ -282,7 +281,9 @@ import ForumTagCloud from "./ForumTagCloud.vue";
 import kanxueNews from "@published/kanxue.json";
 import ecosystemRadar from "@published/52pojie-ecosystem.json";
 import TagCategoryPicker from "../../../components/TagCategoryPicker.vue";
-import { contentTags, countContentTags, allContentCategories } from "../../../utils/contentTagCounts";
+import { contentTags, countContentTags, allContentCategories, normalizedTag } from "../../../utils/contentTagCounts";
+import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
+import { buildFreshnessState, getDegradedTitle } from "../../../utils/collectionFreshness";
 import {
   getSourceHealth,
   formatCollectionMode,
@@ -300,7 +301,6 @@ import {
   ElIcon,
   ElDivider,
   ElTag,
-  ElAlert,
 } from "element-plus";
 export default {
   props: {
@@ -308,6 +308,7 @@ export default {
   },
   components: {
     TagCategoryPicker,
+    DataFreshnessBanner,
     ForumTagCloud,
     SourceIcon,
     ElCol,
@@ -318,7 +319,6 @@ export default {
     ElIcon,
     ElDivider,
     ElTag,
-    ElAlert,
     Calendar,
     Timer,
   },
@@ -362,12 +362,11 @@ export default {
     const newsGuide: any[] = reactive([...pojieItems, ...kanxueItems, ...communityItems]
       .sort((a, b) => b.timestamp - a.timestamp || a.url.localeCompare(b.url)));
 
-    const tagCounts = computed(() => countContentTags(newsGuide));
     const analyzedCount = computed(
       () => newsGuide.filter((item: any) => Boolean(item.ecosystem?.category)).length
     );
     const categoryCount = computed(
-      () => new Set(newsGuide.map((item: any) => item.ecosystem?.category).filter(Boolean)).size
+      () => new Set(newsGuide.map((item: any) => normalizedTag(item.ecosystem?.category)).filter(Boolean)).size
     );
     const selectedCategory = ref("all");
     const selectedFocus = ref("all");
@@ -427,6 +426,7 @@ export default {
         }
       })
     );
+    const tagCounts = computed(() => countContentTags(radarFilteredNews.value));
     const filteredNews = computed(() => {
       if (!selectedCloudTag.value) return radarFilteredNews.value;
       const matchingKeys = new Set(
@@ -623,22 +623,34 @@ export default {
         .filter(Number.isFinite);
       return timestamps.length ? Math.max(...timestamps) : null;
     });
+    const freshnessState = computed(() =>
+      buildFreshnessState({
+        updatedAt: dataUpdateAt.value,
+        status: sourceHealth.value?.state,
+        note: sourceHealth.value?.reason,
+        sourceLabel: "论坛数据",
+      })
+    );
+    const radarTitle = computed(() =>
+      getDegradedTitle(
+        "论坛社区生态雷达",
+        `论坛社区生态概览（截至 ${freshnessState.value.asOf}）`,
+        freshnessState.value.isDegraded
+      )
+    );
+    const valueTier = (value: unknown) => {
+      const score = Number(value);
+      if (!Number.isFinite(score)) return "常规";
+      if (score >= 70) return "高参考";
+      if (score >= 65) return "推荐";
+      return "常规";
+    };
     const dataUpdateLabel = computed(() => {
       if (!dataUpdateAt.value) return "数据更新：暂无";
       const date = new Date(dataUpdateAt.value);
       const pad = (value: number) => String(value).padStart(2, "0");
       return `数据更新：${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     });
-    const dataUpdateWarning = computed(() => {
-      const state = String(sourceHealth.value?.state || "").toLowerCase();
-      return (
-        !dataUpdateAt.value ||
-        Date.now() - dataUpdateAt.value > 24 * 60 * 60 * 1000 ||
-        state === "stale" ||
-        state === "degraded"
-      );
-    });
-
     return {
       contentTags,
       tagCounts,
@@ -681,8 +693,10 @@ export default {
       collectionModeInfo,
       analysisModeInfo,
       freshnessInfo,
+      dataUpdateAt,
       dataUpdateLabel,
-      dataUpdateWarning,
+      radarTitle,
+      valueTier,
     };
   },
 };
@@ -714,11 +728,8 @@ export default {
 }
 .data-update-status {
   margin-top: 5px;
-  color: #65738a;
+  color: #52647d;
   font-size: 12px;
-}
-.data-update-alert {
-  margin-top: 12px;
 }
 .collector-details {
   margin-top: 12px;
@@ -737,10 +748,10 @@ export default {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 14px;
+  gap: 10px 14px;
   color: #4a74ad;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   flex-wrap: wrap;
 }
 .health-meta-badge {
@@ -753,7 +764,7 @@ export default {
   margin: 10px 0 2px;
 }
 .radar-filter-details {
-  margin-top: 12px;
+  margin-top: 10px;
   border: 1px solid #dce6f2;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.78);
@@ -779,12 +790,12 @@ export default {
 }
 .filter-summary-count {
   margin-left: auto;
-  color: #65738a;
+  color: #52647d;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .radar-filters {
-  padding: 4px 12px 12px;
+  padding: 4px 12px 10px;
   border-top: 1px solid #e6edf6;
 }
 .filter-row {
@@ -794,11 +805,11 @@ export default {
   gap: 8px;
 }
 .filter-row + .filter-row {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .filter-label {
   min-width: 60px;
-  color: #65738a;
+  color: #52647d;
   font-size: 12px;
   font-weight: 700;
 }
@@ -819,6 +830,12 @@ export default {
   border-color: #8eb8ee;
   color: #337ecc;
 }
+.filter-tag:focus-visible,
+.radar-filter-details > summary:focus-visible,
+.collector-details > summary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
 .filter-tag.active {
   border-color: #409eff;
   background: #409eff;
@@ -832,14 +849,14 @@ export default {
   margin-left: auto;
   color: #4a74ad;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .filter-empty {
   margin-bottom: 14px;
   padding: 28px;
   border: 1px dashed #c9d5e6;
   border-radius: 8px;
-  color: #65738a;
+  color: #52647d;
   text-align: center;
 }
 .ecosystem-tags {
@@ -851,7 +868,7 @@ export default {
 .ecosystem-summary {
   max-width: 680px;
   margin-bottom: 9px;
-  color: #65738a;
+  color: #52647d;
   font-size: 13px;
   line-height: 1.45;
 }

@@ -1,30 +1,29 @@
 <template>
   <div>
+    <DataFreshnessBanner
+      :updated-at="dataUpdateAt"
+      :status="freshnessStatus"
+      :is-fallback="freshnessIsFallback"
+      :note="sourceHealth?.reason || undefined"
+      source-label="薅羊毛福利"
+      :show-when-fresh="false"
+    />
     <section class="ecosystem-panel" aria-labelledby="welfare-radar-title">
       <div class="ecosystem-radar">
         <div>
-          <div class="radar-title" id="welfare-radar-title">薅羊毛福利雷达</div>
-          <div class="data-update-status">{{ dataUpdateLabel }}</div>
+          <div class="radar-title" id="welfare-radar-title">{{ radarTitle }}</div>
         </div>
         <div class="radar-stats" aria-label="福利数据统计">
           <span><strong>{{ welfareSourceCount }}</strong> 条线报资讯</span>
           <span><strong>{{ directSourceCount }}</strong> 条固定来源</span>
           <span><strong>{{ directedSourceCount }}</strong> 条定向发现</span>
-          <span title="统计服务端已完成标注的细分标签；Gemini 不可用时使用规则引擎降级"><strong>{{ tagCounts.size }}</strong> 个细分标签</span>
+          <span title="统计归一化后的全部细分标签集合"><strong>{{ categoryOptions.length }}</strong> 个细分标签</span>
         </div>
       </div>
-      <el-alert
-        v-if="dataUpdateWarning"
-        class="data-update-alert"
-        title="福利数据可能已过期，请以来源页面为准"
-        type="warning"
-        :closable="false"
-        show-icon
-      />
-
       <div class="radar-filters">
         <!-- 核心分类 (生态雷达) -->
-        <TagCategoryPicker domain="welfare" :options="categoryOptions" :total="welfareSourceCount" v-model="selectedCategory" />
+        <TagCategoryPicker domain="welfare" :options="categoryOptions" :total="categoryOptions.length" v-model="selectedCategory" />
+        <span class="filter-note">按数量排名前五，不含待分类</span>
 
         <!-- 观察视角 -->
         <div class="filter-row" role="group" aria-label="按观察视角筛选">
@@ -50,8 +49,8 @@
             :key="mode.id"
             type="button"
             class="filter-tag mode-tag"
-            :class="{ active: selectedSource === mode.id || (mode.id !== 'all' && selectedSource.startsWith(`${mode.id}:`)) }"
-            :aria-pressed="selectedSource === mode.id || (mode.id !== 'all' && selectedSource.startsWith(`${mode.id}:`))"
+            :class="{ active: activeSource === mode.id }"
+            :aria-pressed="activeSource === mode.id"
             @click="selectedSource = mode.id"
           >
             {{ mode.label }} <small>{{ mode.count }}</small>
@@ -67,8 +66,10 @@
             :key="source.id"
             type="button"
             class="filter-tag direct-chip"
-            :class="{ active: selectedSource === source.id }"
-            :aria-pressed="selectedSource === source.id"
+            :class="{ active: activeSource === source.id }"
+            :aria-pressed="activeSource === source.id"
+            :disabled="source.count === 0"
+            :aria-disabled="source.count === 0"
             title="固定来源直采"
             @click="selectedSource = source.id"
           >
@@ -84,13 +85,17 @@
             :key="source.id"
             type="button"
             class="filter-tag search-chip"
-            :class="{ active: selectedSource === source.id }"
-            :aria-pressed="selectedSource === source.id"
+            :class="{ active: activeSource === source.id }"
+            :aria-pressed="activeSource === source.id"
+            :disabled="source.count === 0"
+            :aria-disabled="source.count === 0"
             :title="`Google RSS · site:${source.domain}`"
             @click="selectedSource = source.id"
           >
             {{ source.label }} <small>{{ source.count }}</small>
           </button>
+          <span v-if="!searchSources.some((source) => source.count > 0)" class="filter-note">当前筛选没有可用的定向发现来源</span>
+          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="clearFilters">重置筛选</button>
         </div>
       </div>
 
@@ -266,7 +271,9 @@
 import { ref, computed, reactive, watch, onMounted } from "vue";
 import { recordFeatureView, startTask, recordOutboundOpen, type TargetCategory } from "../../../utils/observation";
 import TagCategoryPicker from "../../../components/TagCategoryPicker.vue";
+import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
 import { contentTags, countContentTags, allContentCategories } from "../../../utils/contentTagCounts";
+import { buildFreshnessState, getDegradedTitle } from "../../../utils/collectionFreshness";
 import { gotoOutPage, isPC } from "../../../utils/utils";
 import {
   getSourceHealth,
@@ -297,7 +304,6 @@ import {
   ElDivider,
   ElAvatar,
   ElTag,
-  ElAlert,
 } from "element-plus";
 
 // 定向发现来源配置
@@ -409,22 +415,28 @@ export default {
         .filter(Number.isFinite);
       return timestamps.length ? Math.max(...timestamps) : null;
     });
-    const dataUpdateLabel = computed(() => {
-      if (!dataUpdateAt.value) return "数据更新：暂无";
-      const date = new Date(dataUpdateAt.value);
-      const pad = (value: number) => String(value).padStart(2, "0");
-      return `数据更新：${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    });
-    const dataUpdateWarning = computed(() => {
-      const states = [collectionHealth.value?.state, analysisHealth.value?.state]
-        .map((state) => String(state || "").toLowerCase());
-      return (
-        !dataUpdateAt.value ||
-        Date.now() - dataUpdateAt.value > 24 * 60 * 60 * 1000 ||
-        states.includes("stale") ||
-        states.includes("degraded")
-      );
-    });
+    const freshnessStatus = computed(
+      () => collectionHealth.value?.state || analysisHealth.value?.state || ""
+    );
+    const freshnessIsFallback = computed(() =>
+      ["preserved", "fallback"].includes(String(freshnessStatus.value).toLowerCase())
+    );
+    const freshnessState = computed(() =>
+      buildFreshnessState({
+        updatedAt: dataUpdateAt.value,
+        status: freshnessStatus.value,
+        isFallback: freshnessIsFallback.value,
+        note: sourceHealth.value?.reason,
+        sourceLabel: "薅羊毛福利",
+      })
+    );
+    const radarTitle = computed(() =>
+      getDegradedTitle(
+        "薅羊毛福利雷达",
+        `薅羊毛福利雷达（历史快照，截至 ${freshnessState.value.asOf}）`,
+        freshnessState.value.isDegraded
+      )
+    );
 
     function formatAnalysisBadge(eco: any) {
       if (!eco) return "待服务器标注";
@@ -477,13 +489,34 @@ export default {
       }))
     );
 
+    const activeSource = computed(() => {
+      if (["all", "direct", "directed"].includes(selectedSource.value)) {
+        return selectedSource.value;
+      }
+      const source = [...directSources.value, ...searchSources.value].find(
+        (item) => item.id === selectedSource.value
+      );
+      return source?.count ? selectedSource.value : "all";
+    });
+    const hasActiveFilters = computed(
+      () =>
+        selectedCategory.value !== "all" ||
+        selectedFocus.value !== "all" ||
+        activeSource.value !== "all"
+    );
+    const clearFilters = () => {
+      selectedCategory.value = "all";
+      selectedFocus.value = "all";
+      selectedSource.value = "all";
+    };
+
     const selectedFilterLabel = computed(() => {
       const allSources = [
         ...collectionModes.value,
         ...directSources.value,
         ...searchSources.value,
       ];
-      return allSources.find((s) => s.id === selectedSource.value)?.label || "当前来源";
+      return allSources.find((s) => s.id === activeSource.value)?.label || "当前来源";
     });
 
     const matchingWelfare = computed(() =>
@@ -533,7 +566,7 @@ export default {
     );
 
     const filteredWelfare = computed(() => matchingWelfare.value.filter((item: any) => {
-      const source = selectedSource.value;
+      const source = activeSource.value;
       const directed = isDirectedItem(item);
       if (source === "all") return true;
       if (source === "direct") return !directed;
@@ -551,7 +584,7 @@ export default {
 
       let visibleItems = filteredWelfare.value;
       // 当处于全局/大类模式时，将主机测评与定向发现等稀缺源条目置前，避免被普通海量资讯挤出首屏
-      if (["all", "direct", "directed"].includes(selectedSource.value)) {
+      if (["all", "direct", "directed"].includes(activeSource.value)) {
         const specialOffers = visibleItems.filter((item: any) =>
           item.website === "zhujiceping" || isDirectedItem(item)
         );
@@ -787,6 +820,9 @@ export default {
       searchSources,
       directSources,
       collectionModes,
+      activeSource,
+      hasActiveFilters,
+      clearFilters,
       focusOptions,
       categoryOptions,
       selectedFocus,
@@ -818,13 +854,16 @@ export default {
       collectionModeInfo,
       analysisModeInfo,
       freshnessInfo,
-      dataUpdateLabel,
-      dataUpdateWarning,
+      dataUpdateAt,
+      freshnessStatus,
+      freshnessIsFallback,
+      radarTitle,
       formatAnalysisBadge,
     };
   },
   components: {
     TagCategoryPicker,
+    DataFreshnessBanner,
     ElRow,
     ElCol,
     ElCard,
@@ -832,7 +871,6 @@ export default {
     ElDivider,
     ElAvatar,
     ElTag,
-    ElAlert,
     Calendar,
     Timer,
   },
@@ -912,14 +950,14 @@ export default {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 .filter-row + .filter-row {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .filter-label {
   min-width: 60px;
-  color: #65738a;
+  color: #52647d;
   font-size: 12px;
   font-weight: 700;
 }
@@ -944,6 +982,38 @@ export default {
 .filter-tag:hover {
   border-color: #8eb8ee;
   color: #337ecc;
+}
+.filter-tag:disabled {
+  color: #7c8797;
+  background: #f1f3f6;
+  border-color: #e1e5eb;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+.filter-tag:disabled:hover {
+  color: #7c8797;
+  border-color: #e1e5eb;
+}
+.filter-tag:focus-visible,
+.filter-reset:focus-visible,
+.collector-details summary:focus-visible {
+  outline: 2px solid #1f6fb2;
+  outline-offset: 2px;
+}
+.filter-note {
+  color: #52647d;
+  font-size: 12px;
+}
+.filter-reset {
+  margin-left: auto;
+  padding: 4px 8px;
+  border: 1px solid #b9c9dc;
+  border-radius: 6px;
+  color: #315d8c;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
 }
 .filter-tag.active {
   border-color: #409eff;

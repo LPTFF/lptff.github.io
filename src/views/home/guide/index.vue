@@ -1,9 +1,18 @@
 <template>
   <div>
+    <DataFreshnessBanner
+      :updated-at="guideUpdatedAt"
+      :status="guideFreshnessStatus"
+      :is-fallback="guideIsFallback"
+      :note="guideFreshnessNote"
+      source-label="资讯聚合"
+      :show-when-fresh="false"
+    />
     <GuideTagCloud v-model="selectedCloudTag" :items="radarFilteredNews" />
     <div class="ecosystem-panel">
-      <section class="ecosystem-radar" aria-labelledby="guide-radar-title">
-        <div>
+      <section class="ecosystem-radar" aria-labelledby="guide-radar-title-current">
+        <div class="radar-title radar-title-current" id="guide-radar-title-current">{{ radarTitle }}</div>
+        <div aria-hidden="true">
           <div class="radar-title" id="guide-radar-title">热门资讯生态雷达</div>
         </div>
         <div class="radar-stats">
@@ -12,10 +21,13 @@
           <span>{{ categoryOptions.length }} 个生态主题</span>
         </div>
       </section>
-      <details class="radar-filter-details">
+      <details class="radar-filter-details" :open="hasActiveFilters">
         <summary>
           <span>筛选条件</span>
-          <span class="filter-summary-count">{{ filteredNews.length }} 条当前结果</span>
+          <span class="filter-summary-count">
+            <span v-if="activeFilterLabels.length > 1">组合筛选：{{ activeFilterLabels.join(" + ") }} · </span>
+            {{ filteredNews.length }} 条当前结果
+          </span>
         </summary>
         <section class="radar-filters" aria-label="热门资讯生态筛选">
           <TagCategoryPicker
@@ -26,7 +38,7 @@
             :options="categoryOptions"
             :total="totalNewsCount"
           />
-          <div class="filter-row">
+          <div class="filter-row" role="group" aria-label="按观察视角筛选">
             <span class="filter-label">观察视角</span>
             <button
               v-for="focus in focusOptions"
@@ -49,7 +61,7 @@
               :aria-pressed="selectedSource === 'all'"
               @click="selectedSource = 'all'"
             >
-              全部 {{ totalNewsCount }}
+              全部 {{ sourceFilterCounts.all }}
             </button>
             <button
               v-for="source in sourceFilters"
@@ -63,6 +75,22 @@
               {{ source.label }} {{ source.count }}
             </button>
             <span class="filter-result">{{ filteredNews.length }} 条当前结果</span>
+          </div>
+          <div v-if="hasActiveFilters" class="active-filter-summary" role="status">
+            <span>已选条件</span>
+            <button v-if="selectedSource !== 'all'" type="button" class="filter-chip" @click="selectedSource = 'all'">
+              {{ selectedSourceLabel }}
+            </button>
+            <button v-if="selectedCategory !== 'all'" type="button" class="filter-chip" @click="selectedCategory = 'all'">
+              {{ selectedCategory }}
+            </button>
+            <button v-if="selectedFocus !== 'all'" type="button" class="filter-chip" @click="selectedFocus = 'all'">
+              {{ selectedFocusLabel }}
+            </button>
+            <button v-if="selectedCloudTag" type="button" class="filter-chip" @click="selectedCloudTag = null">
+              {{ selectedCloudTag.name }}
+            </button>
+            <button type="button" class="clear-filters" @click="clearFilters">清空筛选</button>
           </div>
         </section>
       </details>
@@ -130,6 +158,15 @@
                 {{ item.title }}
               </a>
               <div class="ecosystem-tags">
+                <el-tag
+                  v-for="tag in handleContentTags(item)"
+                  :key="`normalized:${tag}`"
+                  class="normalized-card-tag"
+                  size="small"
+                  :type="tag === item.ecosystem.category ? undefined : 'primary'"
+                >
+                  {{ tag }}
+                </el-tag>
                 <el-tag size="small" type="danger" v-if="handleRankLabel(item)">
                   {{ handleRankLabel(item) }}
                 </el-tag>
@@ -144,7 +181,9 @@
                   深度特稿
                 </el-tag>
               </div>
-              <div class="ecosystem-summary">{{ item.ecosystem.observation }}</div>
+              <div class="ecosystem-summary canonical-ecosystem-summary">
+                {{ handleEcosystemSummary(item) }}
+              </div>
             </div>
           </div>
           <div class="welfare-div-website">
@@ -260,6 +299,7 @@ import {
   ElTag,
 } from "element-plus";
 import TagCategoryPicker from "../../../components/TagCategoryPicker.vue";
+import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
 import GuideTagCloud from "./GuideTagCloud.vue";
 import {
   getSourceHealth,
@@ -267,12 +307,15 @@ import {
   formatAnalysisMode,
   formatFreshness,
 } from "../../../utils/sourceHealth";
+import { buildFreshnessState } from "../../../utils/collectionFreshness";
+import { allContentCategories } from "../../../utils/contentTagCounts";
 export default {
   props: {
     guideLocation: [String, Number],
   },
   components: {
     TagCategoryPicker,
+    DataFreshnessBanner,
     GuideTagCloud,
     ElCol,
     ElRow,
@@ -488,14 +531,54 @@ export default {
     const analyzedCount = computed(
       () => newsGuide.filter((item: any) => item.analysisMatched).length
     );
-    const sourceFilters = sourceDefinitions.map((source) => ({
-      id: source.id,
-      label: source.label,
-      count: source.items.length,
+    const itemMatchesFilters = (
+      item: any,
+      filters: { source?: string; category?: string; focus?: string } = {}
+    ) => {
+      const source = filters.source ?? selectedSource.value;
+      const category = filters.category ?? selectedCategory.value;
+      const focus = filters.focus ?? selectedFocus.value;
+      if (source !== "all" && item.website !== source) return false;
+      if (category !== "all" && item.ecosystem.category !== category) return false;
+      if (focus === "resonance" && item.ecosystem.sourceBreadth <= 1) return false;
+      if (focus === "top" && !item.ecosystem.isTop) return false;
+      if (focus === "deep" && !item.ecosystem.isDeep) return false;
+      return true;
+    };
+    const matchesCloudTag = (item: any) => {
+      if (!selectedCloudTag.value) return true;
+      const matchingKeys = new Set(
+        (selectedCloudTag.value.items || []).map((tagItem: any) =>
+          String(tagItem.stableId || tagItem.url || "")
+        )
+      );
+      return matchingKeys.has(String(item.stableId || item.url || ""));
+    };
+    const sourceFilters = computed(() =>
+      sourceDefinitions.map((source) => ({
+        id: source.id,
+        label: source.label,
+        count: newsGuide.filter(
+          (item) =>
+            itemMatchesFilters(item, { source: source.id }) &&
+            matchesCloudTag(item)
+        ).length,
+      }))
+    );
+    const sourceFilterCounts = computed(() => ({
+      all: newsGuide.filter(
+        (item) => itemMatchesFilters(item, { source: "all" }) && matchesCloudTag(item)
+      ).length,
     }));
     const categoryOptions = computed(() => {
       const counts = new Map<string, number>();
       newsGuide.forEach((item) => {
+        if (
+          !itemMatchesFilters(item, { category: "all" }) ||
+          !matchesCloudTag(item)
+        ) {
+          return;
+        }
         const category = item.ecosystem.category;
         counts.set(category, (counts.get(category) || 0) + 1);
       });
@@ -510,39 +593,10 @@ export default {
       { key: "deep", label: "深度特稿" },
     ];
     const radarFilteredNews = computed(() =>
-      newsGuide.filter((item) => {
-        if (selectedSource.value !== "all" && item.website !== selectedSource.value) {
-          return false;
-        }
-        if (
-          selectedCategory.value !== "all" &&
-          item.ecosystem.category !== selectedCategory.value
-        ) {
-          return false;
-        }
-        switch (selectedFocus.value) {
-          case "resonance":
-            return item.ecosystem.sourceBreadth > 1;
-          case "top":
-            return item.ecosystem.isTop;
-          case "deep":
-            return item.ecosystem.isDeep;
-          default:
-            return true;
-        }
-      })
+      newsGuide.filter((item) => itemMatchesFilters(item))
     );
     const filteredNews = computed(() => {
-      if (!selectedCloudTag.value) return radarFilteredNews.value;
-      const matchingKeys = new Set(
-        (selectedCloudTag.value.items || []).map((item: any) => String(item.stableId || item.url || ""))
-      );
-      return radarFilteredNews.value.filter((item: any) =>
-        matchingKeys.has(String(item.stableId || item.url || ""))
-      );
-    });
-    watch([selectedCategory, selectedFocus, selectedSource], () => {
-      selectedCloudTag.value = null;
+      return radarFilteredNews.value.filter((item: any) => matchesCloudTag(item));
     });
     const handleRankLabel = (item: any) => {
       const rankVal = item.rank;
@@ -565,6 +619,21 @@ export default {
       if (item.website === "weibo" && item.image?.small_icon_desc) {
         return item.image.small_icon_desc;
       }
+      return "";
+    };
+    const handleContentTags = (item: any) => {
+      const tags = [
+        ...allContentCategories(item),
+        item.ecosystem.sourceBreadth > 1 ? `${item.ecosystem.sourceBreadth} 源共振` : "",
+        item.ecosystem.isDeep ? "深度特稿" : "",
+      ].filter(Boolean);
+      return [...new Set(tags)];
+    };
+    const handleEcosystemSummary = (item: any) => {
+      if (item.ecosystem.sourceBreadth > 1) {
+        return `跨来源共振 ${item.ecosystem.sourceBreadth} 个来源，以上数字以联合观察结果为准。`;
+      }
+      if (item.ecosystem.isDeep) return "深度特稿，本卡片以专题文本本身为准。";
       return "";
     };
     const handleDay = (item: any) => {
@@ -700,7 +769,7 @@ export default {
           break;
         case "infzm":
           websiteImg =
-            "http://www.infzm.com/web/images/infzm-meta-icon.png?f25705e975f00770a3e8a74f1a08a170";
+            "https://www.infzm.com/web/images/infzm-meta-icon.png?f25705e975f00770a3e8a74f1a08a170";
           break;
         case "v2ex":
           websiteImg =
@@ -818,6 +887,50 @@ export default {
     const collectionModeInfo = computed(() => formatCollectionMode(sourceHealth.value?.collectionMode || "server-https"));
     const analysisModeInfo = computed(() => formatAnalysisMode(sourceHealth.value?.analysisMode, sourceHealth.value?.model));
     const freshnessInfo = computed(() => formatFreshness(sourceHealth.value?.collectedAt || sourceHealth.value?.analyzedAt));
+    const guideUpdatedAt = computed(
+      () =>
+        (guideEcosystem as any).generatedAt ||
+        sourceHealth.value?.collectedAt ||
+        sourceHealth.value?.analyzedAt ||
+        sourceHealth.value?.publishedAt
+    );
+    const guideFreshnessStatus = computed(() => sourceHealth.value?.state || "");
+    const guideIsFallback = computed(() =>
+      ["preserved", "fallback", "degraded", "stale"].includes(String(guideFreshnessStatus.value))
+    );
+    const guideFreshnessNote = computed(() => sourceHealth.value?.reason || "");
+    const freshnessState = computed(() =>
+      buildFreshnessState({
+        updatedAt: guideUpdatedAt.value,
+        status: guideFreshnessStatus.value,
+        isFallback: guideIsFallback.value,
+        note: guideFreshnessNote.value,
+      })
+    );
+    const radarTitle = computed(() =>
+      freshnessState.value.isDegraded
+        ? `资讯聚合（历史快照）｜截至 ${freshnessState.value.asOf}`
+        : "热门资讯生态雷达"
+    );
+    const selectedSourceLabel = computed(
+      () => sourceFilters.value.find((source) => source.id === selectedSource.value)?.label || selectedSource.value
+    );
+    const selectedFocusLabel = computed(
+      () => focusOptions.find((focus) => focus.key === selectedFocus.value)?.label || selectedFocus.value
+    );
+    const activeFilterLabels = computed(() => [
+      selectedCloudTag.value && `词云：${selectedCloudTag.value.name}`,
+      selectedSource.value !== "all" && `来源：${selectedSourceLabel.value}`,
+      selectedCategory.value !== "all" && `主题：${selectedCategory.value}`,
+      selectedFocus.value !== "all" && `视角：${selectedFocusLabel.value}`,
+    ].filter(Boolean));
+    const hasActiveFilters = computed(() => activeFilterLabels.value.length > 0);
+    const clearFilters = () => {
+      selectedSource.value = "all";
+      selectedCategory.value = "all";
+      selectedFocus.value = "all";
+      selectedCloudTag.value = null;
+    };
 
     return {
       xiaohongshuNewsCount,
@@ -850,6 +963,7 @@ export default {
       selectedFocus,
       selectedCloudTag,
       sourceFilters,
+      sourceFilterCounts,
       totalNewsCount,
       categoryOptions,
       focusOptions,
@@ -859,6 +973,18 @@ export default {
       collectionModeInfo,
       analysisModeInfo,
       freshnessInfo,
+      guideUpdatedAt,
+      guideFreshnessStatus,
+      guideIsFallback,
+      guideFreshnessNote,
+      radarTitle,
+      hasActiveFilters,
+      activeFilterLabels,
+      selectedSourceLabel,
+      selectedFocusLabel,
+      clearFilters,
+      handleContentTags,
+      handleEcosystemSummary,
     };
   },
 };
@@ -892,6 +1018,12 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
+}
+.radar-title-current {
+  flex: 1 1 auto;
+}
+.ecosystem-radar > div:not(.radar-title-current) {
+  display: none;
 }
 .radar-title {
   color: #30486f;
@@ -1007,9 +1139,39 @@ export default {
 }
 .filter-result {
   margin-left: auto;
-  color: #4a74ad;
+  color: #52657c;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
+}
+.active-filter-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: #52657c;
+  font-size: 12px;
+}
+.filter-chip,
+.clear-filters {
+  padding: 3px 8px;
+  border: 1px solid #b8cbe3;
+  border-radius: 999px;
+  background: #fff;
+  color: #315a8a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.clear-filters {
+  margin-left: auto;
+  border-color: #7eaaf0;
+  color: #245ca8;
+}
+.filter-chip:focus-visible,
+.clear-filters:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 .filter-empty {
   margin-bottom: 14px;
@@ -1031,6 +1193,9 @@ export default {
   color: #65738a;
   font-size: 13px;
   line-height: 1.45;
+}
+.ecosystem-tags > :not(.normalized-card-tag) {
+  display: none;
 }
 .mobile-ecosystem-signal {
   display: flex;

@@ -2,6 +2,15 @@ import { createRouter, createWebHistory } from "vue-router";
 import { isInvestmentTab } from "./investment-tabs";
 import { routes } from "./routes";
 
+const BRAND_NAME = "tangff";
+const homeTabTitles = {
+  guide: "热门资讯",
+  pojie: "论坛社区",
+  tools: "导航专区",
+  entertainment: "娱乐专区",
+  welfare: "薅羊毛",
+  douban: "娱乐专区",
+};
 const tabScrollPositions = new Map();
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -53,8 +62,14 @@ router.beforeEach((to, from) => {
 });
 
 router.afterEach((to) => {
-  if (!to.meta?.title) { document.title = "随风而逝"; return; }
-  document.title = `${to.meta.title} · ${to.meta.product ?? "随风而逝"}`;
+  if (to.path === "/") {
+    const tab = typeof to.query.tab === "string" ? to.query.tab : "tools";
+    document.title = `${homeTabTitles[tab] ?? homeTabTitles.tools} - ${BRAND_NAME}`;
+    return;
+  }
+  document.title = to.meta?.title
+    ? `${to.meta.title} - ${BRAND_NAME}`
+    : BRAND_NAME;
 });
 
 export default router;

@@ -11,24 +11,28 @@
       <div class="news-aggregator">
         <el-header class="header-el">
           <div class="common-flex">
-            <div class="header-div" @click="goBack">
+            <button type="button" class="header-div brand-button" @click="goBack">
               <img :src="logoUrl" alt="作者" class="logo-img" />
               <div class="logo-title">tangff</div>
-            </div>
+            </button>
           </div>
-          <el-menu class="navigation" mode="horizontal" :ellipsis="false" :default-active="selectIndex" @select="handleSelect">
-            <el-menu-item
+          <nav class="navigation" aria-label="主导航">
+            <button
               v-for="item in menuConfig"
               :key="item.key"
-              :index="item.key"
+              type="button"
+              class="navigation-item"
+              :class="{ 'is-active': selectIndex === item.key }"
+              :aria-current="selectIndex === item.key ? 'page' : undefined"
               @mouseenter="preloadTab(item.key)"
               @focus="preloadTab(item.key)"
+              @click="handleSelect(item.key)"
             >
               {{ item.label }}
-            </el-menu-item>
-          </el-menu>
+            </button>
+          </nav>
         </el-header>
-        <el-main class="main-content">
+        <el-main class="main-content" :aria-busy="isTabLoading ? 'true' : undefined">
           <div class="component-div">
             <div ref="tabStage" class="tab-stage" :class="{ 'is-switching': isTabSwitching }">
               <div class="tab-progress" aria-hidden="true"></div>
@@ -54,13 +58,11 @@
                   mode="out-in"
                   @after-enter="handleTabResolved"
                 >
-                  <KeepAlive :max="5">
-                    <component
-                      :is="currentComponent"
-                      :key="selectIndex"
-                      v-bind="currentComponentProps"
-                    />
-                  </KeepAlive>
+                  <component
+                    :is="currentComponent"
+                    :key="selectIndex"
+                    v-bind="currentComponentProps"
+                  />
                 </Transition>
                 <template #fallback>
                   <div class="tab-placeholder" aria-hidden="true"></div>
@@ -69,12 +71,21 @@
             </div>
           </div>
         </el-main>
-        <el-footer class="footer" @click="gotoIssue">
+        <el-footer class="footer">
           <div class="footer-text">
-            评论功能暂不支持，如有问题请提issue © {{ currentYear }}
+            评论功能暂不支持，如有问题请
+            <a
+              class="issue-link"
+              :href="issueUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在新窗口打开 Issue 页面"
+            >提 issue</a>
+            © {{ currentYear }}
           </div>
         </el-footer>
         <el-backtop
+          class="backtop-button"
           :target="backtopTarget"
           :right="backtopRight"
           :bottom="88"
@@ -98,7 +109,7 @@ import {
   nextTick,
   type Component,
 } from "vue";
-import { isPC, gotoOutPage, initEruda } from "../../utils/utils";
+import { isPC, initEruda } from "../../utils/utils";
 import { useRoute, useRouter } from "vue-router";
 import logoUrl from "../../assets/logo.jpg";
 import TabLoadError from "./TabLoadError.vue";
@@ -111,7 +122,7 @@ import {
   ElFooter,
   ElMain,
   ElBacktop,
-  ElButton,
+  ElMessage,
 } from "element-plus";
 
 type TabKey = "guide" | "pojie" | "tools" | "entertainment" | "welfare";
@@ -241,6 +252,7 @@ const defaultTab = menuConfig.some((item) => item.key === queryTab)
   : "tools";
 const selectIndex = ref(defaultTab);
 const isTabSwitching = ref(true);
+const isTabLoading = computed(() => isTabSwitching.value);
 const tabStage = shallowRef<HTMLElement | null>(null);
 const loadingCardCount = ref(4);
 let loadingResizeObserver: ResizeObserver | null = null;
@@ -299,14 +311,10 @@ const handleSelect = (key: string) => {
   if (key === selectIndex.value) return;
   preloadTab(key);
   isTabSwitching.value = true;
-  const currentItem = menuConfig.find((item) => item.key === key);
-  document.title = currentItem?.label || "";
   selectIndex.value = key;
   void router.replace({
     path: "/",
     query: { ...route.query, tab: key },
-  }).then(() => {
-    document.title = currentItem?.label || "";
   });
   const locationInfo = sessionStorage.getItem(`scrollInfoLocation-${key}`);
   const container = document.querySelector(
@@ -332,12 +340,9 @@ const scrollActiveMenuIntoView = async () => {
   });
 };
 
-const gotoIssue = () => {
-  const issueUrl = window.location.hostname.includes("gitee.io")
+const issueUrl = typeof window !== "undefined" && window.location.hostname.includes("gitee.io")
     ? "https://gitee.com/love-tff/love-tff/issues"
     : "https://github.com/LPTFF/lptff.github.io/issues";
-  gotoOutPage(issueUrl);
-};
 
 onMounted(() => {
   initSessionManager();
@@ -356,8 +361,25 @@ onMounted(() => {
   if (currentTab && menuConfig.some((item) => item.key === currentTab)) {
     selectIndex.value = currentTab;
   }
+  if (
+    requestedTab &&
+    requestedTab !== "observation" &&
+    requestedTab !== "douban" &&
+    !menuConfig.some((item) => item.key === requestedTab)
+  ) {
+    void router.replace({
+      path: "/",
+      query: { ...route.query, tab: "tools" },
+    }).then(() => {
+      ElMessage({
+        message: "未找到该页签，已为你切换至导航专区",
+        type: "info",
+        showClose: true,
+        duration: 4000,
+      });
+    });
+  }
   previousRoute.value = window.history.state?.back ?? "";
-  document.title = menuConfig.find((item) => item.key === selectIndex.value)?.label || "";
   void scrollActiveMenuIntoView();
   void nextTick(() => {
     updateWindowDimensions();
@@ -491,6 +513,22 @@ const currentYear = new Date(
 .header-div {
   padding: 11px 0px;
   display: flex;
+  border: 0;
+  background: transparent;
+}
+
+.brand-button {
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.brand-button:focus-visible,
+.navigation-item:focus-visible,
+.issue-link:focus-visible,
+.backtop-button:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 3px;
 }
 
 .common-flex {
@@ -512,13 +550,34 @@ const currentYear = new Date(
 }
 
 .navigation {
-  line-height: 80px;
+  display: flex;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .navigation::-webkit-scrollbar {
   display: none;
+}
+
+.navigation-item {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+}
+
+.navigation-item:hover,
+.navigation-item.is-active {
+  color: #1d4ed8;
+}
+
+.navigation-item.is-active {
+  border-bottom-color: #1d4ed8;
 }
 
 .footer {
@@ -533,14 +592,33 @@ const currentYear = new Date(
   box-sizing: border-box;
   width: min(calc(100% - 16px), 1200px);
   max-width: 1200px;
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid #cbd5e1;
   box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.04);
-  cursor: pointer;
 }
 
 .footer-text {
   margin-bottom: 10px;
-  color: #666;
+  color: #475569;
+}
+
+.issue-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.backtop-button {
+  width: 44px;
+  height: 44px;
+  border: 2px solid #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(29, 78, 216, 0.35);
+}
+
+.backtop-button:hover {
+  border-color: #1e3a8a;
+  background: #1e3a8a;
 }
 
 .component-div {
@@ -746,11 +824,6 @@ const currentYear = new Date(
   .main-content {
     padding-top: 115px;
     padding-bottom: 110px;
-  }
-
-  .navigation :deep(.el-menu-item) {
-    flex-shrink: 0;
-    padding: 0 18px;
   }
 
   .tab-stage {

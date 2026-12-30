@@ -2,6 +2,7 @@
   <article class="entertainment-card">
     <a class="cover-link" :href="item.url" target="_blank" rel="noopener noreferrer" @click="handleCardClick">
       <img
+        v-if="resolvedCover"
         :src="resolvedCover"
         :alt="`${platformLabel}：${item.title}`"
         class="cover-image"
@@ -9,7 +10,11 @@
         referrerpolicy="no-referrer"
         @error="handleImageError"
       />
-      <span class="platform-badge" :class="`badge-${item.platform}`">{{ platformLabel }}</span>
+      <div v-else class="cover-placeholder" role="img" :aria-label="`${platformLabel}：${item.title}`">
+        <strong>{{ titleMark }}</strong>
+        <span>{{ item.title }}</span>
+      </div>
+      <span class="platform-badge" :class="`badge-${item.platform}`">{{ sourceLabel }}</span>
       <span v-if="item.isNew" class="new-badge">新</span>
     </a>
 
@@ -31,9 +36,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import fallbackImage from "../../../../assets/bg.jpg";
-import { getDoubanPoster } from "../../../../utils/douban-posters";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getDoubanPoster, isUsablePoster } from "../../../../utils/douban-posters";
 import { recordOutboundOpen } from "../../../../utils/observation";
 
 function handleCardClick() {
@@ -56,19 +60,50 @@ export interface EntertainmentItem {
   publishedAt: number;
   footerLabel?: string;
   isNew?: boolean;
+  sources?: EntertainmentPlatform[];
 }
 
 const props = defineProps<{ item: EntertainmentItem }>();
-
-const resolvedCover = ref(props.item.platform === "movie" ? fallbackImage : (props.item.coverUrl || fallbackImage));
-watch(() => props.item.coverUrl, (cover) => {
-  if (props.item.platform !== "movie") resolvedCover.value = cover || fallbackImage;
-});
-const platformLabel = computed(() => ({
-  movie: "豆瓣动画",
+const platformLabels: Record<EntertainmentPlatform, string> = {
+  movie: "豆瓣",
   douyin: "抖音",
-  bilibili: "哔哩视频",
-}[props.item.platform]));
+  bilibili: "B站",
+};
+
+const imageFailed = ref(false);
+const resolvedCover = ref(isUsablePoster(props.item.coverUrl) ? props.item.coverUrl.trim() : "");
+let latestRequestId = 0;
+let isUnmounted = false;
+
+const loadDoubanPoster = () => {
+  const requestId = ++latestRequestId;
+  if (props.item.platform !== "movie" || !props.item.id) return;
+
+  const hasValidInitialCover = !imageFailed.value && isUsablePoster(props.item.coverUrl);
+  void getDoubanPoster(props.item.id)
+    .then((poster) => {
+      if (requestId !== latestRequestId || isUnmounted) return;
+      if (poster) resolvedCover.value = poster;
+    })
+    .catch(() => {
+      if (requestId !== latestRequestId || isUnmounted) return;
+      if (!hasValidInitialCover) resolvedCover.value = "";
+    });
+};
+
+watch(
+  [() => props.item.id, () => props.item.platform, () => props.item.coverUrl],
+  () => {
+    latestRequestId += 1;
+    imageFailed.value = false;
+    resolvedCover.value = isUsablePoster(props.item.coverUrl) ? props.item.coverUrl.trim() : "";
+    loadDoubanPoster();
+  },
+);
+
+const platformLabel = computed(() => platformLabels[props.item.platform]);
+const sourceLabel = computed(() => (props.item.sources || [props.item.platform]).map((source) => platformLabels[source]).join(" · "));
+const titleMark = computed(() => props.item.title.trim().replace(/\s+/g, "").slice(0, 2) || "影");
 
 const date = computed(() => new Date(props.item.publishedAt));
 const displayDate = computed(() => props.item.publishedAt
@@ -76,20 +111,15 @@ const displayDate = computed(() => props.item.publishedAt
   : "");
 const isoDate = computed(() => props.item.publishedAt ? date.value.toISOString() : "");
 
-onMounted(async () => {
-  if (props.item.platform !== "movie" || !props.item.id) return;
-  try {
-    const poster = await getDoubanPoster(props.item.id);
-    if (/^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(poster || "")) {
-      resolvedCover.value = poster;
-    }
-  } catch {
-    resolvedCover.value = fallbackImage;
-  }
+onMounted(loadDoubanPoster);
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  latestRequestId += 1;
 });
 
 const handleImageError = () => {
-  resolvedCover.value = fallbackImage;
+  imageFailed.value = true;
+  resolvedCover.value = "";
 };
 </script>
 
@@ -128,6 +158,44 @@ const handleImageError = () => {
 }
 
 .cover-link:hover .cover-image { transform: scale(1.025); }
+
+.cover-placeholder {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  color: #fff;
+  text-align: center;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.22), transparent 34%),
+    linear-gradient(135deg, #475569, #1e293b);
+}
+
+.cover-placeholder strong {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  border-radius: 50%;
+  font-size: 24px;
+  letter-spacing: 2px;
+}
+
+.cover-placeholder span {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 
 .platform-badge,
 .new-badge {
@@ -177,7 +245,7 @@ const handleImageError = () => {
 
 .metrics strong, .metrics span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metrics strong { color: #e45a36; font-size: 14px; }
-.metrics span { color: #92959a; font-size: 12px; }
+.metrics span { color: #4b5563; font-size: 12px; }
 
 .card-footer {
   display: flex;
@@ -187,7 +255,7 @@ const handleImageError = () => {
   margin-top: 12px;
   padding-top: 11px;
   border-top: 1px solid #f0efec;
-  color: #9a9ca1;
+  color: #475569;
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
