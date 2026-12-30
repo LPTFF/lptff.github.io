@@ -46,7 +46,7 @@ const isWarning = computed(
 const isUnknownTime = computed(() => state.value.updatedAt === null && !isWarning.value);
 const isVisible = computed(() => isWarning.value || isUnknownTime.value || props.showWhenFresh);
 const bannerTitle = computed(() => {
-  if (hasExplicitWarning.value) return "数据暂非实时";
+  if (isWarning.value) return "数据暂非实时";
   if (isUnknownTime.value) return "更新时间未知";
   return "数据已更新";
 });
