@@ -40,8 +40,11 @@ const hasExplicitWarning = computed(() =>
   props.freshness?.isStale === true ||
   props.freshness?.isExpired === true
 );
-const isUnknownTime = computed(() => state.value.updatedAt === null && !hasExplicitWarning.value);
-const isVisible = computed(() => hasExplicitWarning.value || isUnknownTime.value || props.showWhenFresh);
+const isWarning = computed(
+  () => hasExplicitWarning.value || state.value.isDegraded || state.value.isStale
+);
+const isUnknownTime = computed(() => state.value.updatedAt === null && !isWarning.value);
+const isVisible = computed(() => isWarning.value || isUnknownTime.value || props.showWhenFresh);
 const bannerTitle = computed(() => {
   if (hasExplicitWarning.value) return "数据暂非实时";
   if (isUnknownTime.value) return "更新时间未知";
@@ -53,7 +56,7 @@ const ageText = computed(() =>
 const bannerText = computed(() => {
   const source = state.value.sourceLabel ? `${state.value.sourceLabel}：` : "";
   if (state.value.isFallback) return `${source}${props.note || "当前沿用最后一次有效快照"}`;
-  if (hasExplicitWarning.value) {
+  if (isWarning.value) {
     return `${source}${props.note || `数据已超过 48 小时未更新（${ageText.value}）`}`;
   }
   if (isUnknownTime.value) {
@@ -67,7 +70,7 @@ const bannerText = computed(() => {
   <div
     v-if="isVisible"
     class="data-freshness-banner"
-    :class="{ 'data-freshness-banner--warning': state.isDegraded }"
+    :class="{ 'data-freshness-banner--warning': isWarning }"
     role="status"
     aria-live="polite"
   >
