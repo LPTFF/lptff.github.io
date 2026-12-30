@@ -3,6 +3,7 @@
  * 统一快照与采集健康状态管理工具库
  */
 import rawHealthData from "@published/health-status.json";
+import { getFreshnessAgeHours, isStale } from "./collectionFreshness";
 
 export interface SnapshotSourceInfo {
   snapshotId: string;
@@ -111,7 +112,11 @@ export function formatAnalysisMode(
   };
 }
 
-export function formatFreshness(isoString: string | number | null | undefined): {
+export function formatFreshness(
+  isoString: string | number | Date | null | undefined,
+  status?: string | null,
+  isFallback = false
+): {
   label: string;
   isExpired: boolean;
   tagType: "success" | "warning" | "danger" | "info";
@@ -120,12 +125,12 @@ export function formatFreshness(isoString: string | number | null | undefined): 
     return { label: "时间未知", isExpired: true, tagType: "info" };
   }
 
-  const date = new Date(isoString);
+  const date = isoString instanceof Date ? isoString : new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return { label: "时间未知", isExpired: true, tagType: "info" };
   }
   const diffMs = Date.now() - date.getTime();
-  const diffHours = diffMs / (1000 * 60 * 60);
+  const diffHours = getFreshnessAgeHours(date) ?? 0;
 
   let label = "";
   if (diffMs < 0 || diffMs < 1000 * 60 * 2) {
@@ -139,7 +144,7 @@ export function formatFreshness(isoString: string | number | null | undefined): 
   }
 
   // 超过 48 小时视为过期/迟滞
-  const isExpired = diffHours > 48;
+  const isExpired = isStale(date, Date.now(), status, isFallback);
   const tagType = isExpired ? "warning" : "success";
 
   return { label, isExpired, tagType };
