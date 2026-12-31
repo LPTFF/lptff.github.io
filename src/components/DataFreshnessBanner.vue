@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
+  humanizeFreshnessNote,
   resolveFreshnessBannerView,
   type FreshnessInput,
   type FreshnessTimestamp,
@@ -23,17 +24,19 @@ const props = withDefaults(
 
 const view = computed(() => resolveFreshnessBannerView(props));
 const state = computed(() => view.value.state);
-const ageText = computed(() =>
-  state.value.ageHours === null ? "时长未知" : `${Math.floor(state.value.ageHours)} 小时`
-);
 const bannerText = computed(() => {
   const source = state.value.sourceLabel ? `${state.value.sourceLabel}：` : "";
-  if (state.value.isFallback) return `${source}${props.note || "当前沿用最后一次有效快照"}`;
   if (view.value.isWarning) {
-    return `${source}${props.note || `数据已超过 48 小时未更新（${ageText.value}）`}`;
+    const details = [];
+    if (view.value.formattedAsOf) details.push(view.value.formattedAsOf);
+    if (state.value.ageHours !== null && state.value.ageHours > 48) {
+      details.push(`已过期 ${Math.floor(state.value.ageHours)} 小时`);
+    }
+    details.push(view.value.humanizedNote || state.value.message);
+    return `${source}${details.join("，")}`;
   }
   if (view.value.isUnknownTime) {
-    return `${source}${props.note || "更新时间未知，无法确认数据是否为最新"}`;
+    return `${source}${humanizeFreshnessNote(props.note) || "更新时间未知，无法确认数据是否为最新"}`;
   }
   return `${source}数据截至 ${state.value.asOf} 已更新`;
 });

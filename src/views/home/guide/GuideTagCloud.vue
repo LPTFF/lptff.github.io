@@ -2,7 +2,7 @@
   <section class="tag-cloud-card" :class="{ compact: modelValue }" aria-labelledby="guide-tag-cloud-title">
     <div class="tag-cloud-heading">
       <div>
-        <h2 id="guide-tag-cloud-title">热门资讯词云</h2>
+        <h2 id="guide-tag-cloud-title">{{ title }}</h2>
         <p v-if="!modelValue">汇总当前筛选结果中的生态主题、观察信号和资讯来源；点击词语筛选下方资讯，再次点击取消。</p>
       </div>
       <span v-if="allTags.length && !modelValue" class="tag-cloud-count">
@@ -53,7 +53,9 @@ interface CloudTag {
   items: any[];
 }
 
-const props = defineProps<{ items: any[]; modelValue: CloudTag | null }>();
+const props = withDefaults(defineProps<{ items: any[]; modelValue: CloudTag | null; title?: string }>(), {
+  title: "热门资讯词云",
+});
 const emit = defineEmits<{ (event: "update:modelValue", value: CloudTag | null): void }>();
 const kindPriority: Record<TagKind, number> = { topic: 0, signal: 1, source: 2 };
 

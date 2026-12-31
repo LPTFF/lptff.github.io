@@ -53,17 +53,19 @@
                 <span class="sr-only">正在加载{{ currentTabLabel }}</span>
               </div>
               <Suspense @pending="handleTabPending" @resolve="handleTabResolved">
-                <Transition
-                  name="tab-content"
-                  mode="out-in"
-                  @after-enter="handleTabResolved"
-                >
-                  <component
-                    :is="currentComponent"
-                    :key="selectIndex"
-                    v-bind="currentComponentProps"
-                  />
-                </Transition>
+                <div v-show="!isTabSwitching">
+                  <Transition
+                    name="tab-content"
+                    mode="out-in"
+                    @after-enter="handleTabResolved"
+                  >
+                    <component
+                      :is="currentComponent"
+                      :key="selectIndex"
+                      v-bind="currentComponentProps"
+                    />
+                  </Transition>
+                </div>
                 <template #fallback>
                   <div class="tab-placeholder" aria-hidden="true"></div>
                 </template>
@@ -89,7 +91,11 @@
           :target="backtopTarget"
           :right="backtopRight"
           :bottom="88"
+          role="button"
+          tabindex="0"
           aria-label="回到顶部"
+          @keydown.enter.prevent="handleBacktopKeydown"
+          @keydown.space.prevent="handleBacktopKeydown"
         />
         <FeatureObservationModal v-model="showObservationModal" />
       </div>
@@ -309,6 +315,7 @@ const goBack = () => {
 
 const handleSelect = (key: string) => {
   if (key === selectIndex.value) return;
+  ElMessage.closeAll();
   preloadTab(key);
   isTabSwitching.value = true;
   selectIndex.value = key;
@@ -437,10 +444,15 @@ const currentComponentProps = computed(() => {
   return propName ? { [propName]: contentLocation.value } : {};
 });
 
+const handleBacktopKeydown = (event: KeyboardEvent) => {
+  (event.currentTarget as HTMLElement).click();
+};
+
 // 北京时间年份，静态值无需响应式
-const currentYear = new Date(
-  Date.now() + (8 * 60 - new Date().getTimezoneOffset()) * 60000
-).getFullYear();
+const currentYear = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+}).format(new Date());
 </script>
 
 <style scoped>

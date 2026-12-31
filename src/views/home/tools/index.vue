@@ -41,6 +41,9 @@
       >
         <h2 class="website-type" :id="`${group.id}-title`">
           <span>{{ group.category }}</span>
+          <span v-if="group.category === '最近常用'" class="category-note">
+            本地记录，重复展示不计入唯一总数
+          </span>
           <span class="category-count">{{ group.items.length }}</span>
         </h2>
         <div class="website-grid" :aria-labelledby="`${group.id}-title`">
@@ -116,6 +119,13 @@ export default defineComponent({
     const searchQuery = ref(querySearchValue(route.query.q));
     const activeCategoryId = ref("");
     let categoryObserver: IntersectionObserver | undefined;
+    const canonicalWebsiteByUrl = new Map(
+      (websiteGroups as WebsiteGroup[]).flatMap((group) =>
+        group.list.map((website) => [website.url, website] as const),
+      ),
+    );
+    const countUniqueWebsites = (lists: Website[][]) =>
+      new Set(lists.flatMap((list) => list.map((website) => website.url))).size;
 
     const loadFrequentWebsites = (): WebsiteGroup[] => {
       let clickData: Record<string, Website & { count?: number }> = {};
@@ -150,9 +160,19 @@ export default defineComponent({
       if (clickDataChanged) localStorage.setItem("frequentWebsites", JSON.stringify(clickData));
       const list = Object.values(clickData)
         .filter((website) => website.name && website.url)
+        .map((website) => {
+          const canonicalWebsite = canonicalWebsiteByUrl.get(website.url);
+          return canonicalWebsite
+            ? {
+                ...website,
+                desc: canonicalWebsite.desc ?? website.desc,
+                selfHosted: canonicalWebsite.selfHosted ?? website.selfHosted,
+              }
+            : website;
+        })
         .sort((left, right) => (right.count || 0) - (left.count || 0))
         .slice(0, 12);
-      return list.length ? [{ category: "Frequently Used", list }] : [];
+      return list.length ? [{ category: "最近常用", list }] : [];
     };
 
     const websiteSource = ref<WebsiteGroup[]>([
@@ -161,7 +181,7 @@ export default defineComponent({
     ]);
 
     const totalWebsiteCount = computed(() =>
-      websiteSource.value.reduce((total, group) => total + group.list.length, 0),
+      countUniqueWebsites(websiteSource.value.map((group) => group.list)),
     );
 
     const categoryId = (category: string, index: number) =>
@@ -183,7 +203,7 @@ export default defineComponent({
     );
 
     const filteredWebsiteCount = computed(() =>
-      visibleCategories.value.reduce((total, group) => total + group.items.length, 0),
+      countUniqueWebsites(visibleCategories.value.map((group) => group.items)),
     );
 
     const clearSearch = () => {

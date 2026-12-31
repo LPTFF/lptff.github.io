@@ -1,6 +1,5 @@
 <template>
   <div>
-    <ForumTagCloud v-model="selectedCloudTag" :items="radarFilteredNews" />
     <DataFreshnessBanner
       :updated-at="dataUpdateAt"
       :status="sourceHealth?.state"
@@ -8,6 +7,7 @@
       source-label="论坛数据"
       :show-when-fresh="false"
     />
+    <ForumTagCloud v-model="selectedCloudTag" :items="radarFilteredNews" />
     <section class="ecosystem-panel">
       <div class="ecosystem-radar">
         <div>
@@ -63,6 +63,7 @@
       </details>
       <details class="collector-details">
         <summary>数据来源、分析逻辑与更新规则</summary>
+        <p>深度与趋势标签为基于规则估算的参考档位。</p>
         <div class="health-meta-badge details-health-meta" v-if="sourceHealth" aria-label="当前采集与发布状态">
           <el-tag size="small" :type="collectionModeInfo.tagType">{{ collectionModeInfo.label }}</el-tag>
           <el-tag size="small" :type="analysisModeInfo.tagType">{{ analysisModeInfo.label }}</el-tag>
@@ -130,10 +131,10 @@
                   社区价值 {{ valueTier(item.ecosystem.ecosystemValue) }}
                 </el-tag>
                 <el-tag size="small" type="info">
-                  深度 {{ item.ecosystem.technicalDepth }}
+                  深度 {{ depthTier(item.ecosystem.technicalDepth) }}
                 </el-tag>
                 <el-tag size="small" type="primary">
-                  趋势 {{ item.ecosystem.trendNovelty }}
+                  趋势 {{ trendTier(item.ecosystem.trendNovelty) }}
                 </el-tag>
                 <el-tag size="small" type="warning" v-if="item.ecosystem.duplicateGroup">
                   主题演化
@@ -716,6 +717,20 @@ export default {
       if (score >= 65) return "推荐";
       return "常规";
     };
+    const depthTier = (value: unknown) => {
+      const score = Number(value);
+      if (!Number.isFinite(score)) return "入门";
+      if (score >= 80) return "深研";
+      if (score >= 65) return "进阶";
+      return "入门";
+    };
+    const trendTier = (value: unknown) => {
+      const score = Number(value);
+      if (!Number.isFinite(score)) return "常规";
+      if (score >= 80) return "前沿";
+      if (score >= 65) return "活跃";
+      return "常规";
+    };
     const dataUpdateLabel = computed(() => {
       if (!dataUpdateAt.value) return "数据更新：暂无";
       const date = new Date(dataUpdateAt.value);
@@ -768,6 +783,8 @@ export default {
       dataUpdateLabel,
       radarTitle,
       valueTier,
+      depthTier,
+      trendTier,
     };
   },
 };

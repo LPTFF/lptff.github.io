@@ -4,7 +4,7 @@
       :updated-at="dataUpdateAt"
       :status="freshnessStatus"
       :is-fallback="freshnessIsFallback"
-      :note="sourceHealth?.reason || undefined"
+      :note="freshnessNote"
       source-label="薅羊毛福利"
       :show-when-fresh="false"
     />
@@ -51,6 +51,8 @@
             class="filter-tag mode-tag"
             :class="{ active: activeSource === mode.id }"
             :aria-pressed="activeSource === mode.id"
+            :disabled="mode.count === 0"
+            :aria-disabled="mode.count === 0 ? 'true' : undefined"
             @click="selectedSource = mode.id"
           >
             {{ mode.label }} <small>{{ mode.count }}</small>
@@ -418,6 +420,12 @@ export default {
         .filter(Number.isFinite);
       return timestamps.length ? Math.max(...timestamps) : null;
     });
+    const freshnessNote = computed(() => {
+      const reason = String(sourceHealth.value?.reason || "").trim();
+      return /(?:[A-Za-z]+Error|[A-Za-z]+Exception|ECONN|ETIMEDOUT|timeout)/i.test(reason)
+        ? "部分来源拉取失败，当前沿用历史快照"
+        : reason || undefined;
+    });
     const freshnessStatus = computed(
       () => collectionHealth.value?.state || analysisHealth.value?.state || ""
     );
@@ -429,7 +437,7 @@ export default {
         updatedAt: dataUpdateAt.value,
         status: freshnessStatus.value,
         isFallback: freshnessIsFallback.value,
-        note: sourceHealth.value?.reason,
+        note: freshnessNote.value,
         sourceLabel: "薅羊毛福利",
       })
     );
@@ -919,6 +927,7 @@ export default {
       analysisModeInfo,
       freshnessInfo,
       dataUpdateAt,
+      freshnessNote,
       freshnessStatus,
       freshnessIsFallback,
       radarTitle,
@@ -1063,6 +1072,13 @@ export default {
   opacity: 1;
 }
 .search-chip:disabled:hover {
+  color: #475569;
+}
+.mode-tag:disabled {
+  color: #475569;
+  opacity: 1;
+}
+.mode-tag:disabled:hover {
   color: #475569;
 }
 .filter-tag:focus-visible,

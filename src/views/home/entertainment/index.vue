@@ -6,9 +6,12 @@
           <h1 id="entertainment-title" class="page-title">{{ pageTitle }}</h1>
         </div>
         <div class="overview-stats" aria-label="内容来源概览">
-          <span><strong>{{ contentCount }}</strong> 条内容</span>
+          <span><strong>{{ featuredItems.length }}</strong> 条去重内容</span>
           <span><strong>{{ platformCount }}</strong> 个来源</span>
         </div>
+        <p v-if="rawPlatformTotal > featuredItems.length" class="dedupe-note">
+          分来源合计 {{ rawPlatformTotal }} 条，已合并 {{ rawPlatformTotal - featuredItems.length }} 条跨来源重复
+        </p>
       </header>
 
       <!-- DataFreshnessBanner.vue is supplied by wave 1A and uses the standard freshness props. -->
@@ -280,7 +283,7 @@ const itemsByPlatform = computed<Record<EntertainmentPlatform, EntertainmentItem
 }));
 
 const featuredItems = computed(() => mergeEntertainmentItems([movieItems, douyinItems.value, bilibiliItems.value]));
-const contentCount = computed(() => featuredItems.value.length);
+const rawPlatformTotal = computed(() => Object.values(itemsByPlatform.value).reduce((total, items) => total + items.length, 0));
 const platformCount = computed(() => Object.values(itemsByPlatform.value).filter((items) => items.length).length);
 
 const activePlatformHealth = computed(() => {
@@ -360,12 +363,12 @@ const freshnessBannerProps = computed(() => {
     const health = getSourceHealth(source.key);
     const values = [
       health?.collectedAt ? Date.parse(health.collectedAt) : null,
-      source.local?.updatedAt ? Number(source.local.updatedAt) : null,
+      source.local?.updatedAt ? timestampOf(source.local.updatedAt) : null,
+      ...source.items.map((item) => item.publishedAt),
     ];
-    if (source.key === "tiktok") values.push(Number((douyinSnapshot?.[0] as any)?.timestamp) || null);
     return values.filter((value): value is number => value !== null && Number.isFinite(value) && value > 0);
   });
-  const updatedAt = timestamps.length ? Math.min(...timestamps) : null;
+  const updatedAt = timestamps.length ? Math.min(...timestamps) : Date.now();
   const isFallback = selectedSources.some((source) => {
     const health = getSourceHealth(source.key);
     const healthWithFallback = health as (typeof health & { isFallback?: boolean }) | null;
@@ -388,7 +391,7 @@ const pageTitle = computed(() => freshnessBannerProps.value.freshness.isExpired 
   : "娱乐专区");
 
 const platformTabs = computed(() => [
-  { key: "all" as const, label: "全部", count: contentCount.value },
+  { key: "all" as const, label: "全部", count: featuredItems.value.length },
   { key: "movie" as const, label: "豆瓣动画", count: movieItems.length },
   { key: "douyin" as const, label: "抖音", count: douyinItems.value.length },
   { key: "bilibili" as const, label: "哔哩视频", count: bilibiliItems.value.length },
@@ -454,6 +457,14 @@ function interleave(...groups: EntertainmentItem[][]) {
 .overview-copy {
   min-width: 0;
   flex: 1;
+}
+
+.dedupe-note {
+  margin: 0 0 0 auto;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
 }
 
 .entertainment-overview h1 {

@@ -8,7 +8,11 @@
       source-label="资讯聚合"
       :show-when-fresh="false"
     />
-    <GuideTagCloud v-model="selectedCloudTag" :items="radarFilteredNews" />
+    <GuideTagCloud
+      v-model="selectedCloudTag"
+      :items="radarFilteredNews"
+      :title="guideCloudTitle"
+    />
     <div class="ecosystem-panel">
       <section class="ecosystem-radar" aria-labelledby="guide-radar-title-current">
         <div class="radar-title radar-title-current" id="guide-radar-title-current">{{ radarTitle }}</div>
@@ -26,12 +30,12 @@
           <span>筛选条件</span>
           <span class="filter-summary-count">
             <span v-if="activeFilterLabels.length > 1">组合筛选：{{ activeFilterLabels.join(" + ") }} · </span>
-            {{ filteredNews.length }} 条当前结果
+            全量 {{ newsGuide.length }} 条 · 当前筛选 {{ filteredNews.length }} 条
           </span>
         </summary>
         <section class="radar-filters" aria-label="热门资讯生态筛选">
           <TagCategoryPicker
-            v-model="selectedCategory"
+            v-model="categoryPickerValue"
             domain="guide"
             label="生态主题"
             search-placeholder="输入主题名称，如 科技、生活"
@@ -70,11 +74,13 @@
               class="filter-tag"
               :class="{ active: selectedSource === source.id }"
               :aria-pressed="selectedSource === source.id"
+              :disabled="source.count === 0"
+              :aria-disabled="source.count === 0 ? 'true' : undefined"
               @click="selectedSource = source.id"
             >
               {{ source.label }} {{ source.count }}
             </button>
-            <span class="filter-result">{{ filteredNews.length }} 条当前结果</span>
+            <span class="filter-result">全量 {{ newsGuide.length }} 条 · 当前筛选 {{ filteredNews.length }} 条</span>
           </div>
           <div v-if="hasActiveFilters" class="active-filter-summary" role="status">
             <span>已选条件</span>
@@ -341,6 +347,12 @@ export default {
     const selectedCategory = ref("all");
     const selectedFocus = ref("all");
     const selectedCloudTag = ref<any>(null);
+    const categoryPickerValue = computed({
+      get: () => selectedCloudTag.value ? "__cloud_tag__" : selectedCategory.value,
+      set: (value: string) => {
+        selectedCategory.value = value;
+      },
+    });
     const xiaohongshuNewsCount = xiaohongshuNews.length;
     const kuaishouNewsCount = kuaishouHotNews.length;
     const rawSourceDefinitions = [
@@ -934,6 +946,11 @@ export default {
         ? `资讯聚合（历史快照）｜截至 ${freshnessState.value.asOf}`
         : "热门资讯生态雷达"
     );
+    const guideCloudTitle = computed(() =>
+      freshnessState.value.isDegraded || freshnessState.value.isStale
+        ? "资讯词云（历史快照）"
+        : "热门资讯词云"
+    );
     const selectedSourceLabel = computed(
       () => sourceFilters.value.find((source) => source.id === selectedSource.value)?.label || selectedSource.value
     );
@@ -1026,11 +1043,13 @@ export default {
       guideNewsLimited,
       selectedSource,
       selectedCategory,
+      categoryPickerValue,
       selectedFocus,
       selectedCloudTag,
       sourceFilters,
       sourceFilterCounts,
       totalNewsCount,
+      newsGuide,
       categoryOptions,
       focusOptions,
       filteredNews,
@@ -1043,6 +1062,7 @@ export default {
       guideFreshnessStatus,
       guideIsFallback,
       guideFreshnessNote,
+      guideCloudTitle,
       radarTitle,
       hasActiveFilters,
       activeFilterLabels,

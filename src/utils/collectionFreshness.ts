@@ -36,6 +36,14 @@ export interface FreshnessState {
   sourceLabel: string;
 }
 
+const rawFreshnessErrorPattern =
+  /ConnectionError|ConnectionResetError|HTTPSConnectionPool|TimeoutError|ReadTimeout|Max retries exceeded|HTTP\s*请求异常|\b104\b|traceback/i;
+
+export function humanizeFreshnessNote(note?: string | null): string {
+  if (!note) return "";
+  return rawFreshnessErrorPattern.test(note) ? "部分来源拉取失败，当前沿用历史快照" : note;
+}
+
 function toTimestamp(value: FreshnessTimestamp): number | null {
   if (value instanceof Date) {
     const timestamp = value.getTime();
@@ -112,7 +120,7 @@ export function buildFreshnessState(input: FreshnessInput = {}): FreshnessState 
   const state = source.state || (degraded ? "stale" : updatedAt === null ? "unknown" : "fresh");
   const title = getDegradedTitle("数据已更新", "数据暂非实时", degraded);
   const reason =
-    input.note ||
+    humanizeFreshnessNote(input.note) ||
     (fallback
       ? "当前沿用最后一次有效快照"
       : updatedAt === null
@@ -157,7 +165,16 @@ export function resolveFreshnessBannerView(
   const isVisible = isWarning || isUnknownTime || (input.showWhenFresh ?? true);
   const bannerTitle = isWarning ? "数据暂非实时" : isUnknownTime ? "更新时间未知" : "数据已更新";
 
-  return { state, hasExplicitWarning, isWarning, isUnknownTime, isVisible, bannerTitle };
+  return {
+    state,
+    hasExplicitWarning,
+    isWarning,
+    isUnknownTime,
+    isVisible,
+    bannerTitle,
+    formattedAsOf: state.updatedAt === null ? "" : `截至 ${state.asOf}`,
+    humanizedNote: humanizeFreshnessNote(input.note),
+  };
 }
 
 export function collectionFreshness(meta: any, uids: string[], now = Date.now()) {

@@ -9,6 +9,11 @@ const aliases: Record<string, string> = {
   ai工具: "AI工具",
   免费: "免费资源",
   免费资源: "免费资源",
+  经验分享: "社区问答与经验分享",
+  社区问答与经验分享: "社区问答与经验分享",
+  安全研究: "网络安全与隐私",
+  攻防观察: "网络安全与隐私",
+  网络安全与隐私: "网络安全与隐私",
 };
 const compactTag = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, "");
 
