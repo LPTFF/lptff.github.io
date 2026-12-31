@@ -18,6 +18,9 @@ let contentTags;
 let isStale;
 let buildFreshnessState;
 let getDegradedTitle;
+let resolveFreshnessBannerView;
+let isBlockedHotlinkCoverUrl;
+let isUsablePoster;
 let freshnessModulePath;
 
 before(async () => {
@@ -31,7 +34,55 @@ before(async () => {
   );
   freshnessModulePath = path.join(os.tmpdir(), `lptff-collection-freshness-${process.pid}.ts`);
   fs.writeFileSync(freshnessModulePath, source);
-  ({ isStale, buildFreshnessState, getDegradedTitle } = await import(pathToFileURL(freshnessModulePath)));
+  ({ isStale, buildFreshnessState, getDegradedTitle, resolveFreshnessBannerView } = await import(pathToFileURL(freshnessModulePath)));
+  ({ isBlockedHotlinkCoverUrl, isUsablePoster } = await import('../../src/utils/douban-posters.ts'));
+});
+
+test('freshness banner warns for old fresh data and handles unknown timestamps', () => {
+  const now = Date.parse('2026-12-30T00:00:00Z');
+
+  const oldFreshData = resolveFreshnessBannerView({
+    updatedAt: now - 49 * 60 * 60 * 1000,
+    status: 'fresh',
+    showWhenFresh: false,
+  }, now);
+  assert.equal(oldFreshData.isWarning, true);
+  assert.equal(oldFreshData.isVisible, true);
+  assert.equal(oldFreshData.bannerTitle, '数据暂非实时');
+
+  for (const updatedAt of [0, null]) {
+    const unknownTime = resolveFreshnessBannerView({
+      updatedAt,
+      status: 'fresh',
+      showWhenFresh: false,
+    }, now);
+    assert.equal(unknownTime.isWarning, false);
+    assert.equal(unknownTime.isUnknownTime, true);
+    assert.equal(unknownTime.bannerTitle, '更新时间未知');
+  }
+});
+
+test('freshness banner visibility follows showWhenFresh for fresh data', () => {
+  const now = Date.parse('2026-12-30T00:00:00Z');
+  const input = {
+    updatedAt: now - 1 * 60 * 60 * 1000,
+    status: 'fresh',
+  };
+
+  const hidden = resolveFreshnessBannerView({ ...input, showWhenFresh: false }, now);
+  assert.equal(hidden.isVisible, false);
+
+  const shown = resolveFreshnessBannerView({ ...input, showWhenFresh: true }, now);
+  assert.equal(shown.isVisible, true);
+  assert.equal(shown.bannerTitle, '数据已更新');
+});
+
+test('Douban hotlink covers are skipped while local and Bilibili posters remain usable', () => {
+  const doubanPoster = 'https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2938355163.jpg';
+  assert.equal(isBlockedHotlinkCoverUrl(doubanPoster), true);
+  assert.equal(isUsablePoster(doubanPoster), false);
+  assert.equal(isUsablePoster('data:image/jpeg;base64,abc'), true);
+  assert.equal(isUsablePoster('https://i1.hdslb.com/bfs/archive/test.jpg'), true);
 });
 
 after(() => {
