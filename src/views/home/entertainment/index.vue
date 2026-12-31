@@ -75,7 +75,7 @@ import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { recordFeatureView, startTask } from "../../../utils/observation";
 import { isPC } from "../../../utils/utils";
-import { getSourceHealth, formatCollectionMode, formatFreshness } from "../../../utils/sourceHealth";
+import { getHealthStatus, getSourceHealth, formatCollectionMode, formatFreshness } from "../../../utils/sourceHealth";
 import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
 import movieData from "@published/movie.json";
 import douyinSnapshot from "@published/tiktok.json";
@@ -286,37 +286,52 @@ const featuredItems = computed(() => mergeEntertainmentItems([movieItems, douyin
 const rawPlatformTotal = computed(() => Object.values(itemsByPlatform.value).reduce((total, items) => total + items.length, 0));
 const platformCount = computed(() => Object.values(itemsByPlatform.value).filter((items) => items.length).length);
 
+const collectionTimestamp = (sourceKey: string, localUpdatedAt?: unknown) => {
+  const health = getSourceHealth(sourceKey) as (ReturnType<typeof getSourceHealth> & {
+    lastSuccessAt?: unknown;
+    checkedAt?: unknown;
+    updatedAt?: unknown;
+  }) | null;
+  return [
+    health?.collectedAt,
+    health?.lastSuccessAt,
+    health?.checkedAt,
+    health?.updatedAt,
+    localUpdatedAt,
+  ]
+    .map((value) => typeof value === "number" ? timestampOf(value) : Date.parse(String(value || "")))
+    .find((value) => Number.isFinite(value) && value > 0) || null;
+};
+
+const collectionTimestampFromHealthStatus = () => {
+  const updatedAt = getHealthStatus().updatedAt;
+  const timestamp = Date.parse(updatedAt || "");
+  return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+};
+
 const activePlatformHealth = computed(() => {
   if (activePlatform.value === "douyin") {
-    const h = getSourceHealth("tiktok");
     const local = authorizedCollectionMeta("douyin");
     return {
       mode: formatCollectionMode("plugin-bridge"),
-      freshness: formatFreshness(Math.max(
-        Date.parse(h?.collectedAt || "") || 0,
-        Number(local.updatedAt) || 0,
-        Number((douyinSnapshot?.[0] as any)?.timestamp) || 0,
-      )),
+      freshness: formatFreshness(collectionTimestamp("tiktok", local.updatedAt)),
     };
   }
   if (activePlatform.value === "bilibili") {
-    const h = getSourceHealth("bilibili");
     return {
       mode: formatCollectionMode("server-https"),
-      freshness: formatFreshness(h?.collectedAt),
+      freshness: formatFreshness(collectionTimestamp("bilibili")),
     };
   }
   if (activePlatform.value === "movie") {
-    const h = getSourceHealth("douban");
     return {
       mode: formatCollectionMode("server-https"),
-      freshness: formatFreshness(h?.collectedAt),
+      freshness: formatFreshness(collectionTimestamp("douban")),
     };
   }
-  const h = getSourceHealth("tiktok") || getSourceHealth("welfare");
   return {
     mode: { label: "多源融合调度", tagType: "info" as const },
-    freshness: formatFreshness(h?.collectedAt),
+    freshness: formatFreshness(collectionTimestamp("tiktok") || collectionTimestamp("welfare")),
   };
 });
 
@@ -360,15 +375,10 @@ const freshnessBannerProps = computed(() => {
     "unknown",
   );
   const timestamps = selectedSources.flatMap((source) => {
-    const health = getSourceHealth(source.key);
-    const values = [
-      health?.collectedAt ? Date.parse(health.collectedAt) : null,
-      source.local?.updatedAt ? timestampOf(source.local.updatedAt) : null,
-      ...source.items.map((item) => item.publishedAt),
-    ];
-    return values.filter((value): value is number => value !== null && Number.isFinite(value) && value > 0);
+    const timestamp = collectionTimestamp(source.key, source.local?.updatedAt);
+    return timestamp ? [timestamp] : [];
   });
-  const updatedAt = timestamps.length ? Math.min(...timestamps) : Date.now();
+  const updatedAt = timestamps.length ? Math.min(...timestamps) : collectionTimestampFromHealthStatus();
   const isFallback = selectedSources.some((source) => {
     const health = getSourceHealth(source.key);
     const healthWithFallback = health as (typeof health & { isFallback?: boolean }) | null;
