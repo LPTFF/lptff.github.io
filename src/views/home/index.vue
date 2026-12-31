@@ -444,6 +444,30 @@ const currentYear = new Date(
 </script>
 
 <style scoped>
+.news-aggregator :deep(.el-tag) {
+  color: #1d4ed8;
+}
+
+.news-aggregator :deep(.el-tag--primary) {
+  color: #1d4ed8;
+}
+
+.news-aggregator :deep(.el-tag--info) {
+  color: #475569;
+}
+
+.news-aggregator :deep(.el-tag--success) {
+  color: #15803d;
+}
+
+.news-aggregator :deep(.el-tag--warning) {
+  color: #b45309;
+}
+
+.news-aggregator :deep(.el-tag--danger) {
+  color: #b91c1c;
+}
+
 .outer-container {
   width: 100%;
   height: calc(100vh - 16px);

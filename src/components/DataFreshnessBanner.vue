@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  buildFreshnessState,
+  resolveFreshnessBannerView,
   type FreshnessInput,
   type FreshnessTimestamp,
 } from "../utils/collectionFreshness";
@@ -21,45 +21,18 @@ const props = withDefaults(
   }
 );
 
-const state = computed(() =>
-  buildFreshnessState({
-    freshness: props.freshness,
-    updatedAt: props.updatedAt,
-    status: props.status,
-    isFallback: props.isFallback,
-    note: props.note,
-    sourceLabel: props.sourceLabel,
-  })
-);
-
-const hasExplicitWarning = computed(() =>
-  Boolean(props.isFallback) ||
-  ["degraded", "error", "failed", "fallback", "partial", "preserved", "stale"].includes(
-    String(props.status || "").toLowerCase()
-  ) ||
-  props.freshness?.isStale === true ||
-  props.freshness?.isExpired === true
-);
-const isWarning = computed(
-  () => hasExplicitWarning.value || state.value.isDegraded || state.value.isStale
-);
-const isUnknownTime = computed(() => state.value.updatedAt === null && !isWarning.value);
-const isVisible = computed(() => isWarning.value || isUnknownTime.value || props.showWhenFresh);
-const bannerTitle = computed(() => {
-  if (isWarning.value) return "数据暂非实时";
-  if (isUnknownTime.value) return "更新时间未知";
-  return "数据已更新";
-});
+const view = computed(() => resolveFreshnessBannerView(props));
+const state = computed(() => view.value.state);
 const ageText = computed(() =>
   state.value.ageHours === null ? "时长未知" : `${Math.floor(state.value.ageHours)} 小时`
 );
 const bannerText = computed(() => {
   const source = state.value.sourceLabel ? `${state.value.sourceLabel}：` : "";
   if (state.value.isFallback) return `${source}${props.note || "当前沿用最后一次有效快照"}`;
-  if (isWarning.value) {
+  if (view.value.isWarning) {
     return `${source}${props.note || `数据已超过 48 小时未更新（${ageText.value}）`}`;
   }
-  if (isUnknownTime.value) {
+  if (view.value.isUnknownTime) {
     return `${source}${props.note || "更新时间未知，无法确认数据是否为最新"}`;
   }
   return `${source}数据截至 ${state.value.asOf} 已更新`;
@@ -68,13 +41,13 @@ const bannerText = computed(() => {
 
 <template>
   <div
-    v-if="isVisible"
+    v-if="view.isVisible"
     class="data-freshness-banner"
-    :class="{ 'data-freshness-banner--warning': isWarning }"
+    :class="{ 'data-freshness-banner--warning': view.isWarning }"
     role="status"
     aria-live="polite"
   >
-    <strong>{{ bannerTitle }}</strong>
+    <strong>{{ view.bannerTitle }}</strong>
     <span>{{ bannerText }}</span>
   </div>
 </template>

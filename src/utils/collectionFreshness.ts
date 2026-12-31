@@ -138,6 +138,28 @@ export function buildFreshnessState(input: FreshnessInput = {}): FreshnessState 
   };
 }
 
+export function resolveFreshnessBannerView(
+  input: Omit<FreshnessInput, "now"> & { showWhenFresh?: boolean },
+  now = Date.now()
+) {
+  const state = buildFreshnessState({ ...input, now });
+  const normalizedStatus = String(input.status || input.freshness?.state || "").toLowerCase();
+  const hasExplicitWarning =
+    Boolean(input.isFallback) ||
+    ["degraded", "error", "failed", "fallback", "partial", "preserved", "stale", "expired"].includes(
+      normalizedStatus
+    ) ||
+    input.freshness?.isStale === true ||
+    input.freshness?.isExpired === true;
+  const isWarning =
+    hasExplicitWarning || (state.updatedAt !== null && (state.isDegraded || state.isStale));
+  const isUnknownTime = state.updatedAt === null && !isWarning;
+  const isVisible = isWarning || isUnknownTime || (input.showWhenFresh ?? true);
+  const bannerTitle = isWarning ? "数据暂非实时" : isUnknownTime ? "更新时间未知" : "数据已更新";
+
+  return { state, hasExplicitWarning, isWarning, isUnknownTime, isVisible, bannerTitle };
+}
+
 export function collectionFreshness(meta: any, uids: string[], now = Date.now()) {
   const states = uids.map((uid) => meta?.sources?.find((item: any) => item.uid === uid));
   const times = states.map((item) => Number(item?.lastSuccessAt || (["success", "completed"].includes(item?.state) ? meta?.updatedAt : 0)));

@@ -278,7 +278,8 @@
 </template>
 
 <script lang="ts">
-import { ref, nextTick, watch, computed } from "vue";
+import { ref, nextTick, watch, computed, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { gotoOutPage, isPC } from "../../../utils/utils";
 import { Calendar, Timer } from "@element-plus/icons-vue";
 import infzmNews from "@published/infzm.json";
@@ -330,6 +331,8 @@ export default {
   },
   setup(props: any) {
     const logoUrl = logoImageUrl;
+    const route = useRoute();
+    const router = useRouter();
     let dialogGuideVisible = ref(false);
     let dialogTitle = ref("");
     let dialogContent = ref("");
@@ -598,6 +601,25 @@ export default {
     const filteredNews = computed(() => {
       return radarFilteredNews.value.filter((item: any) => matchesCloudTag(item));
     });
+    const cloudTagFromName = (name: string) => {
+      const sourceLabels = new Map(sourceDefinitions.map((source) => [source.id, source.label]));
+      const tags = new Map<string, { name: string; kind: string; items: any[] }>();
+      const addTag = (tagName: string, kind: string, item: any) => {
+        if (!tagName) return;
+        const tag = tags.get(tagName) || { name: tagName, kind, items: [] };
+        if (!tag.items.includes(item)) tag.items.push(item);
+        tags.set(tagName, tag);
+      };
+      newsGuide.forEach((item: any) => {
+        addTag(item.ecosystem.category, "topic", item);
+        addTag(sourceLabels.get(item.website) || "", "source", item);
+        if (item.ecosystem.sourceBreadth > 1) addTag("跨来源共振", "signal", item);
+        if (item.ecosystem.isTop) addTag("热榜前列", "signal", item);
+        if (item.ecosystem.isDeep) addTag("深度特稿", "signal", item);
+      });
+      const tag = tags.get(name);
+      return tag ? { ...tag, count: tag.items.length } : null;
+    };
     const handleRankLabel = (item: any) => {
       const rankVal = item.rank;
       if (rankVal === undefined || rankVal === null || rankVal === "") return "";
@@ -931,6 +953,50 @@ export default {
       selectedFocus.value = "all";
       selectedCloudTag.value = null;
     };
+    const queryValue = (value: unknown) => (typeof value === "string" ? value : "");
+    const queriesEqual = (left: Record<string, any>, right: Record<string, any>) => {
+      const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort();
+      return keys.every((key) => {
+        const leftValue = left[key];
+        const rightValue = right[key];
+        return JSON.stringify(leftValue) === JSON.stringify(rightValue);
+      });
+    };
+    const syncGuideQuery = () => {
+      if (route.query.tab !== "guide") return;
+      const nextQuery: Record<string, any> = { ...route.query };
+      if (selectedCloudTag.value?.name) nextQuery.tag = selectedCloudTag.value.name;
+      else delete nextQuery.tag;
+      if (selectedSource.value !== "all") nextQuery.source = selectedSource.value;
+      else delete nextQuery.source;
+      if (selectedCategory.value !== "all") nextQuery.category = selectedCategory.value;
+      else delete nextQuery.category;
+      if (selectedFocus.value !== "all") nextQuery.focus = selectedFocus.value;
+      else delete nextQuery.focus;
+      if (!queriesEqual(nextQuery, route.query)) void router.replace({ query: nextQuery });
+    };
+    let hasInitializedUrlState = false;
+    watch([selectedCloudTag, selectedSource, selectedCategory, selectedFocus], () => {
+      if (hasInitializedUrlState) syncGuideQuery();
+    });
+    onMounted(() => {
+      const tag = queryValue(route.query.tag);
+      if (tag) selectedCloudTag.value = cloudTagFromName(tag);
+      const source = queryValue(route.query.source);
+      if (source && sourceFilters.value.some((item) => item.id === source)) {
+        selectedSource.value = source;
+      }
+      const category = queryValue(route.query.category);
+      if (category && newsGuide.some((item: any) => item.ecosystem.category === category)) {
+        selectedCategory.value = category;
+      }
+      const focus = queryValue(route.query.focus);
+      if (focus && focusOptions.some((item) => item.key === focus)) {
+        selectedFocus.value = focus;
+      }
+      hasInitializedUrlState = true;
+      syncGuideQuery();
+    });
 
     return {
       xiaohongshuNewsCount,

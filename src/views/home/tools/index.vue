@@ -80,6 +80,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { ElAvatar } from "element-plus";
 import { gotoOutPage } from "../../../utils/utils";
 import { recordOutboundOpen } from "../../../utils/observation";
@@ -105,7 +106,14 @@ export default defineComponent({
   name: "ToolsIndex",
   components: { ElAvatar },
   setup() {
-    const searchQuery = ref("");
+    const route = useRoute();
+    const router = useRouter();
+    const querySearchValue = (value: unknown) => {
+      if (typeof value === "string") return value;
+      if (Array.isArray(value)) return value.find((item) => typeof item === "string") || "";
+      return "";
+    };
+    const searchQuery = ref(querySearchValue(route.query.q));
     const activeCategoryId = ref("");
     let categoryObserver: IntersectionObserver | undefined;
 
@@ -181,6 +189,26 @@ export default defineComponent({
     const clearSearch = () => {
       searchQuery.value = "";
     };
+
+    watch(searchQuery, (value) => {
+      const currentValue = querySearchValue(route.query.q);
+      if (currentValue === value) return;
+      const query = { ...route.query };
+      if (value) {
+        query.q = value;
+      } else {
+        delete query.q;
+      }
+      void router.replace({ query });
+    });
+
+    watch(
+      () => route.query.q,
+      (value) => {
+        const nextValue = querySearchValue(value);
+        if (searchQuery.value !== nextValue) searchQuery.value = nextValue;
+      },
+    );
 
     const scrollToCategory = (event: Event, id: string) => {
       event.preventDefault();

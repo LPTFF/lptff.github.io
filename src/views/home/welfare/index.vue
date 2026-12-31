@@ -269,6 +269,7 @@
 
 <script lang="ts">
 import { ref, computed, reactive, watch, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { recordFeatureView, startTask, recordOutboundOpen, type TargetCategory } from "../../../utils/observation";
 import TagCategoryPicker from "../../../components/TagCategoryPicker.vue";
 import DataFreshnessBanner from "../../../components/DataFreshnessBanner.vue";
@@ -379,6 +380,8 @@ export default {
   },
   setup(props: any) {
     const logoUrl = logoImageUrl;
+    const route = useRoute();
+    const router = useRouter();
 
     const welfareSourceCount = computed(() => welfareSource.length);
     const directSourceCount = computed(
@@ -796,14 +799,75 @@ export default {
 
     onMounted(() => {
       void recordFeatureView("welfare");
+      const queryValue = (value: unknown) => (typeof value === "string" ? value : "");
+      const queryCategory = queryValue(route.query.category);
+      if (queryCategory && categoryOptions.value.some((item) => item.name === queryCategory)) {
+        selectedCategory.value = queryCategory;
+      }
+      const queryFocus = queryValue(route.query.focus);
+      if (queryFocus && focusOptions.some((item) => item.key === queryFocus)) {
+        selectedFocus.value = queryFocus;
+      }
+      const queryMode = queryValue(route.query.mode);
+      const querySource = queryValue(route.query.source);
+      const sourceGroups = [
+        { mode: "direct", items: directSources.value },
+        { mode: "directed", items: searchSources.value },
+      ];
+      if (querySource) {
+        const group = sourceGroups.find(
+          (candidate) =>
+            (!queryMode || candidate.mode === queryMode) &&
+            candidate.items.some((item) => item.id === `${candidate.mode}:${querySource}` || item.id === querySource || item.label === querySource)
+        );
+        if (group) {
+          const source = group.items.find(
+            (item) => item.id === `${group.mode}:${querySource}` || item.id === querySource || item.label === querySource
+          );
+          if (source) selectedSource.value = source.id;
+        }
+      }
+      if (
+        selectedSource.value === "all" &&
+        ["all", "direct", "directed"].includes(queryMode)
+      ) {
+        selectedSource.value = queryMode;
+      }
+      hasInitFilterWatch = true;
+      syncWelfareQuery();
     });
 
     let hasInitFilterWatch = false;
+    const queriesEqual = (left: Record<string, any>, right: Record<string, any>) => {
+      const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort();
+      return keys.every((key) => JSON.stringify(left[key]) === JSON.stringify(right[key]));
+    };
+    const syncWelfareQuery = () => {
+      if (route.query.tab !== "welfare") return;
+      const nextQuery: Record<string, any> = { ...route.query };
+      if (selectedCategory.value !== "all") nextQuery.category = selectedCategory.value;
+      else delete nextQuery.category;
+      if (selectedFocus.value !== "all") nextQuery.focus = selectedFocus.value;
+      else delete nextQuery.focus;
+      delete nextQuery.mode;
+      delete nextQuery.source;
+      const source = activeSource.value;
+      if (source === "direct" || source === "directed") {
+        nextQuery.mode = source;
+      } else if (source !== "all") {
+        const separator = source.indexOf(":");
+        if (separator > 0) {
+          nextQuery.mode = source.slice(0, separator);
+          nextQuery.source = source.slice(separator + 1);
+        }
+      }
+      if (!queriesEqual(nextQuery, route.query)) void router.replace({ query: nextQuery });
+    };
     watch([selectedCategory, selectedFocus, selectedSource], () => {
       if (!hasInitFilterWatch) {
-        hasInitFilterWatch = true;
         return;
       }
+      syncWelfareQuery();
       const task = startTask("welfare", "filter_welfare");
       const count = filteredWelfare.value.length;
       if (count > 0) {

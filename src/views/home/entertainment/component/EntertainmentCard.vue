@@ -37,7 +37,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { getDoubanPoster, isUsablePoster } from "../../../../utils/douban-posters";
+import { getDoubanPoster, isBlockedHotlinkCoverUrl, isUsablePoster } from "../../../../utils/douban-posters";
 import { recordOutboundOpen } from "../../../../utils/observation";
 
 function handleCardClick() {
@@ -71,7 +71,10 @@ const platformLabels: Record<EntertainmentPlatform, string> = {
 };
 
 const imageFailed = ref(false);
-const resolvedCover = ref(isUsablePoster(props.item.coverUrl) ? props.item.coverUrl.trim() : "");
+const resolveCover = (coverUrl?: string | null) => (
+  isUsablePoster(coverUrl) && !isBlockedHotlinkCoverUrl(coverUrl) ? coverUrl.trim() : ""
+);
+const resolvedCover = ref(resolveCover(props.item.coverUrl));
 let latestRequestId = 0;
 let isUnmounted = false;
 
@@ -79,11 +82,12 @@ const loadDoubanPoster = () => {
   const requestId = ++latestRequestId;
   if (props.item.platform !== "movie" || !props.item.id) return;
 
-  const hasValidInitialCover = !imageFailed.value && isUsablePoster(props.item.coverUrl);
+  const hasValidInitialCover = !imageFailed.value && Boolean(resolveCover(props.item.coverUrl));
   void getDoubanPoster(props.item.id)
     .then((poster) => {
       if (requestId !== latestRequestId || isUnmounted) return;
-      if (poster) resolvedCover.value = poster;
+      const nextCover = resolveCover(poster);
+      if (nextCover) resolvedCover.value = nextCover;
     })
     .catch(() => {
       if (requestId !== latestRequestId || isUnmounted) return;
@@ -96,7 +100,7 @@ watch(
   () => {
     latestRequestId += 1;
     imageFailed.value = false;
-    resolvedCover.value = isUsablePoster(props.item.coverUrl) ? props.item.coverUrl.trim() : "";
+    resolvedCover.value = resolveCover(props.item.coverUrl);
     loadDoubanPoster();
   },
 );

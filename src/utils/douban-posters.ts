@@ -1,11 +1,23 @@
 let posterIndexPromise: Promise<Record<string, string>> | null = null;
 
+export const isBlockedHotlinkCoverUrl = (url?: string | null): boolean => {
+  if (typeof url !== "string") return false;
+  const value = url.trim();
+  if (!/^(?:https?:)?\/\//i.test(value)) return false;
+  try {
+    return new URL(value, "https://placeholder.invalid").hostname.toLowerCase().endsWith(".doubanio.com");
+  } catch {
+    return false;
+  }
+};
+
 const isUsablePoster = (value: unknown): value is string => {
   if (typeof value !== "string") return false;
   const poster = value.trim();
   if (!poster) return false;
   if (/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[a-z\d+/]+=*$/i.test(poster)) return true;
-  if (!/^https?:\/\//i.test(poster)) return false;
+  if (/^(?:\.{1,2}\/|\/)/.test(poster) && !isBlockedHotlinkCoverUrl(poster)) return true;
+  if (!/^https?:\/\//i.test(poster) || isBlockedHotlinkCoverUrl(poster)) return false;
   return !/(?:bg|bedroom|room|wallpaper|placeholder|default|cover-placeholder)/i.test(poster);
 };
 
