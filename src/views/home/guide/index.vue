@@ -1179,7 +1179,7 @@ export default {
   border: 1px solid #cedbea;
   border-radius: 999px;
   background: #fff;
-  color: #52647d;
+  color: #475569;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1195,13 +1195,13 @@ export default {
   outline-offset: 2px;
 }
 .filter-tag.active {
-  border-color: #409eff;
-  background: #409eff;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
   color: #fff;
 }
 .focus-tag.active {
-  border-color: #7c65c1;
-  background: #7c65c1;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
 }
 .filter-result {
   margin-left: auto;

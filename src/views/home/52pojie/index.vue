@@ -269,7 +269,8 @@
 </template>
 
 <script lang="ts">
-import { ref, nextTick, watch, computed } from "vue";
+import { ref, nextTick, watch, computed, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { gotoOutPage, isPC } from "../../../utils/utils";
 import { Calendar, Timer } from "@element-plus/icons-vue";
 import pojieNews from "@published/52pojie.json";
@@ -324,6 +325,8 @@ export default {
   },
   setup(props: any) {
     const logoUrl = logoImageUrl;
+    const route = useRoute();
+    const router = useRouter();
     let dialogGuideVisible = ref(false);
     let dialogTitle = ref("");
     let dialogContent = ref("");
@@ -436,7 +439,75 @@ export default {
         matchingKeys.has(String(item.stableId || item.url || item.link || ""))
       );
     });
+    const queryValue = (value: unknown) => (typeof value === "string" ? value : "");
+    const cloudTagFromName = (name: string) => {
+      const tags = new Map<string, { name: string; kind: string; items: any[] }>();
+      const kindPriority: Record<string, number> = { topic: 0, tool: 1, signal: 2 };
+      const addTag = (tagName: string, kind: string, item: any) => {
+        if (!tagName || placeholderTags.has(tagName)) return;
+        const tag = tags.get(tagName) || { name: tagName, kind, items: [] };
+        if (kindPriority[kind] < kindPriority[tag.kind]) tag.kind = kind;
+        if (!tag.items.includes(item)) tag.items.push(item);
+        tags.set(tagName, tag);
+      };
+      radarFilteredNews.value.forEach((item: any) => {
+        addTag(normalizedTag(item.ecosystem?.category), "topic", item);
+        for (const tool of Array.isArray(item.ecosystem?.tools) ? item.ecosystem.tools : []) {
+          addTag(normalizedTag(tool), "tool", item);
+        }
+        for (const signal of contentTags(item)) {
+          addTag(signal, "signal", item);
+        }
+      });
+      return tags.get(name) || null;
+    };
+    const queriesEqual = (left: Record<string, any>, right: Record<string, any>) => {
+      const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort();
+      return keys.every((key) => JSON.stringify(left[key]) === JSON.stringify(right[key]));
+    };
+    const syncPojieQuery = () => {
+      if (route.query.tab !== "pojie") return;
+      const nextQuery: Record<string, any> = { ...route.query };
+      if (selectedCloudTag.value?.name) nextQuery.tag = selectedCloudTag.value.name;
+      else delete nextQuery.tag;
+      if (selectedCategory.value !== "all") nextQuery.category = selectedCategory.value;
+      else delete nextQuery.category;
+      if (selectedFocus.value !== "all") nextQuery.focus = selectedFocus.value;
+      else delete nextQuery.focus;
+      if (!queriesEqual(nextQuery, route.query)) void router.replace({ query: nextQuery });
+    };
+    let hasInitializedUrlState = false;
+    let isRestoringUrlState = false;
+    watch([selectedCloudTag, selectedCategory, selectedFocus], () => {
+      if (hasInitializedUrlState && !isRestoringUrlState) syncPojieQuery();
+    }, { flush: "sync" });
+    watch(
+      () => [route.query.tag, route.query.category, route.query.focus],
+      () => {
+        if (route.query.tab !== "pojie") return;
+        isRestoringUrlState = true;
+        const category = queryValue(route.query.category);
+        const nextCategory = categoryOptions.value.some((item) => item.name === category) ? category : "all";
+        if (selectedCategory.value !== nextCategory) selectedCategory.value = nextCategory;
+        const focus = queryValue(route.query.focus);
+        const nextFocus = focusOptions.some((item) => item.key === focus) ? focus : "all";
+        if (selectedFocus.value !== nextFocus) selectedFocus.value = nextFocus;
+        const tag = queryValue(route.query.tag);
+        const nextTag = tag ? cloudTagFromName(tag) : null;
+        if (selectedCloudTag.value?.name !== nextTag?.name || selectedCloudTag.value?.kind !== nextTag?.kind) {
+          selectedCloudTag.value = nextTag;
+        }
+        isRestoringUrlState = false;
+        if (hasInitializedUrlState) syncPojieQuery();
+      },
+      { immediate: true, flush: "sync" }
+    );
+    onMounted(() => {
+      hasInitializedUrlState = true;
+      syncPojieQuery();
+    });
     watch([selectedCategory, selectedFocus, selectedSource], () => {
+      if (isRestoringUrlState) return;
       selectedCloudTag.value = null;
     });
     const handleDay = (item: any) => {

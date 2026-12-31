@@ -174,6 +174,7 @@ const handleImageError = () => {
   padding: 16px;
   color: #fff;
   text-align: center;
+  background-color: #1e293b;
   background:
     radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.22), transparent 34%),
     linear-gradient(135deg, #475569, #1e293b);
@@ -218,7 +219,7 @@ const handleImageError = () => {
 .new-badge { right: 10px; background: rgba(20, 128, 76, 0.9); }
 .badge-movie { background: rgba(24, 115, 73, 0.9); }
 .badge-douyin { background: rgba(28, 29, 34, 0.9); }
-.badge-bilibili { background: rgba(251, 114, 153, 0.95); }
+.badge-bilibili { background: #be185d; }
 
 .card-content { display: flex; flex-direction: column; padding: 13px 14px 14px; }
 

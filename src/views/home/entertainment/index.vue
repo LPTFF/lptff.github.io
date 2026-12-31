@@ -69,6 +69,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { recordFeatureView, startTask } from "../../../utils/observation";
 import { isPC } from "../../../utils/utils";
 import { getSourceHealth, formatCollectionMode, formatFreshness } from "../../../utils/sourceHealth";
@@ -100,18 +101,51 @@ const props = defineProps<{
   entertainmentLocation?: string | number;
 }>();
 
-const activePlatform = ref<PlatformFilter>("all");
+const route = useRoute();
+const router = useRouter();
+const normalizePlatform = (value: unknown): PlatformFilter | undefined => {
+  const platform = Array.isArray(value) ? value[0] : value;
+  return platform === "all" || platform === "movie" || platform === "douyin" || platform === "bilibili"
+    ? platform
+    : undefined;
+};
+const activePlatform = ref<PlatformFilter>(normalizePlatform(route.query.platform) || "all");
 const doubanHealth = getSourceHealth("douban");
 
-let hasInitPlatformWatch = false;
-watch(activePlatform, () => {
-  if (!hasInitPlatformWatch) {
-    hasInitPlatformWatch = true;
+const syncPlatformQuery = (platform: PlatformFilter) => {
+  const currentPlatform = route.query.platform;
+  const expectedPlatform = platform === "all" ? undefined : platform;
+  if (expectedPlatform === undefined ? currentPlatform === undefined : currentPlatform === expectedPlatform) {
     return;
   }
-  const task = startTask("entertainment", "filter_platform");
-  task.finish("success");
+  const query = { ...route.query };
+  if (expectedPlatform === undefined) {
+    delete query.platform;
+  } else {
+    query.platform = expectedPlatform;
+  }
+  void router.replace({ query });
+};
+
+let hasInitPlatformWatch = false;
+watch(activePlatform, (platform) => {
+  if (!hasInitPlatformWatch) {
+    hasInitPlatformWatch = true;
+  } else {
+    const task = startTask("entertainment", "filter_platform");
+    task.finish("success");
+  }
+  syncPlatformQuery(platform);
 });
+
+watch(() => route.query.platform, (platform) => {
+  const normalizedPlatform = normalizePlatform(platform) || "all";
+  if (activePlatform.value !== normalizedPlatform) {
+    activePlatform.value = normalizedPlatform;
+    return;
+  }
+  syncPlatformQuery(normalizedPlatform);
+}, { immediate: true });
 
 const toNumber = (value: unknown) => {
   const text = String(value ?? "").trim();
@@ -569,8 +603,8 @@ function interleave(...groups: EntertainmentItem[][]) {
 }
 
 .platform-tab.active {
-  border-color: #409eff;
-  background: #409eff;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
   color: #fff;
 }
 
@@ -622,7 +656,7 @@ function interleave(...groups: EntertainmentItem[][]) {
 
 .loading-hint {
   margin: 24px 0 0;
-  color: #93969c;
+  color: #475569;
   text-align: center;
   font-size: 13px;
 }

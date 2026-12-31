@@ -1058,6 +1058,13 @@ export default {
   color: #7c8797;
   border-color: #e1e5eb;
 }
+.search-chip:disabled {
+  color: #475569;
+  opacity: 1;
+}
+.search-chip:disabled:hover {
+  color: #475569;
+}
 .filter-tag:focus-visible,
 .filter-reset:focus-visible,
 .collector-details summary:focus-visible {
@@ -1084,14 +1091,17 @@ export default {
   background: #409eff;
   color: #fff;
 }
+.filter-tag.active small {
+  opacity: 1;
+}
 .focus-tag.active {
   border-color: #7c65c1;
   background: #7c65c1;
   color: #fff;
 }
 .mode-tag.active {
-  border-color: #337ecc;
-  background: #337ecc;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
   color: #fff;
 }
 .direct-chip.active {

@@ -314,7 +314,7 @@ const handleSelect = (key: string) => {
   selectIndex.value = key;
   void router.replace({
     path: "/",
-    query: { ...route.query, tab: key },
+    query: { tab: key },
   });
   const locationInfo = sessionStorage.getItem(`scrollInfoLocation-${key}`);
   const container = document.querySelector(

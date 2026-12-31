@@ -75,9 +75,9 @@ onUnmounted(() => window.removeEventListener('storage', sync));
 <style scoped>
 .tag-picker-row { display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;font-size:12px;color:#586c89; }
 .tag-label { font-weight:600; }.tag-chip { font:inherit;border:1px solid #d4e0ef;border-radius:16px;padding:4px 9px;background:#f7f9fc;color:#526784;cursor:pointer; }
-.tag-count { font-size:11px;color:#60738e; }
-.tag-chip[aria-pressed="true"] { background:#409eff;color:white;border-color:#409eff; }
-.tag-chip[aria-pressed="true"] .tag-count { color:#eaf4ff; }
+.tag-count { font-size:11px;color:#475569; }
+.tag-chip[aria-pressed="true"] { background:#1d4ed8;color:white;border-color:#1d4ed8; }
+.tag-chip[aria-pressed="true"] .tag-count { color:#fff; }
 .custom-tag { display:inline-flex;align-items:center;gap:2px; }.remove-tag { border:0;background:transparent;color:#7b8ca2;cursor:pointer;padding:5px;font-size:16px; }
 .manage-tags { border-style:dashed; }.picker-help { font-size:13px;line-height:1.8;color:#657389; }
 .search-label { display:block;margin:14px 0 7px;font-size:13px; }.tag-search { width:100%;box-sizing:border-box;border:1px solid #ccd9e8;border-radius:8px;padding:10px;font:inherit; }
